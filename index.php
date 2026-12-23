@@ -29,8 +29,9 @@ try {
         }
         ?><!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preferências de comunicação · PubliStation</title><link rel="stylesheet" href="assets/app.css"><body class="public-page"><main class="capture-card" style="max-width:520px;margin:12vh auto"><div class="capture-top"><span class="eyebrow">PREFERÊNCIAS DE CONTATO</span><h2><?=(!$optout)?'Link inválido':($_SERVER['REQUEST_METHOD']==='POST'?'Inscrição removida':'Quer parar de receber campanhas?')?></h2><p><?=(!$optout)?'Este link não corresponde a um contato.':($_SERVER['REQUEST_METHOD']==='POST'?'Seu contato foi removido das próximas campanhas de marketing.':'Você pode cancelar sua inscrição nas campanhas deste hotel. Seu pedido de reserva continua separado.')?></p></div><?php if($optout && $_SERVER['REQUEST_METHOD']!=='POST'): ?><form method="post"><input type="hidden" name="_csrf" value="<?=h(csrf_token())?>"><button class="button primary full">Cancelar inscrição</button></form><?php endif; ?></main></body></html><?php exit;
     }
-    if (isset($_GET['landing'])) {
-        [$tenantSlug,$landingSlug]=array_pad(explode('/',trim((string)$_GET['landing'],'/'),2),2,'');
+    $landingRoute=trim((string)($_GET['landing']??$_POST['landing']??''),'/');
+    if ($landingRoute!=='') {
+        [$tenantSlug,$landingSlug]=array_pad(explode('/',$landingRoute,2),2,'');
         $q=$pdo->prepare('SELECT p.*,t.name tenant_name,t.slug tenant_slug,h.id hotel_id FROM landing_pages p JOIN tenants t ON t.id=p.tenant_id JOIN hotels h ON h.tenant_id=t.id WHERE p.slug=? AND t.slug=? AND p.active=1 LIMIT 1'); $q->execute([$landingSlug,$tenantSlug]); $landing=$q->fetch();
         if(!$landing) { http_response_code(404); echo 'Página não encontrada.'; exit; }
         if($_SERVER['REQUEST_METHOD']==='GET') track_event((int)$landing['tenant_id'],$landingSlug,'page_view');
@@ -38,7 +39,7 @@ try {
             verify_csrf(); $name=trim((string)($_POST['name']??'')); $email=trim((string)($_POST['email']??'')); $phone=trim((string)($_POST['phone']??''));
             if(!empty($_POST['website'])) { $notice='Obrigado pelo contato.'; }
             elseif($name==='' || (!filter_var($email,FILTER_VALIDATE_EMAIL) && $phone==='') || empty($_POST['consent'])) $error='Informe seu nome, um contato válido e autorize o retorno do hotel.';
-            else { $token=bin2hex(random_bytes(32)); $q=$pdo->prepare("INSERT INTO leads(tenant_id,hotel_id,name,email,phone,source,landing_slug,utm_source,utm_medium,utm_campaign,consent_at,marketing_consent_at,unsubscribe_token) VALUES(?,?,?,?,?,'landing',?,?,?,?,NOW(),IF(?,NOW(),NULL),?)"); $q->execute([$landing['tenant_id'],$landing['hotel_id'],$name,$email?:null,$phone?:null,$landing['slug'],substr((string)($_GET['utm_source']??''),0,160),substr((string)($_GET['utm_medium']??''),0,160),substr((string)($_GET['utm_campaign']??''),0,160),isset($_POST['marketing_consent']),$token]); $leadId=(int)$pdo->lastInsertId(); track_event((int)$landing['tenant_id'],$landingSlug,'lead_capture',$leadId); $notice='Recebemos seu contato. A equipe do hotel retornará em breve.'; }
+            else { $token=bin2hex(random_bytes(32)); $q=$pdo->prepare("INSERT INTO leads(tenant_id,hotel_id,name,email,phone,source,landing_slug,utm_source,utm_medium,utm_campaign,consent_at,marketing_consent_at,unsubscribe_token) VALUES(?,?,?,?,?,'landing',?,?,?,?,NOW(),IF(?,NOW(),NULL),?)"); $q->execute([$landing['tenant_id'],$landing['hotel_id'],$name,$email?:null,$phone?:null,$landing['slug'],substr((string)($_GET['utm_source']??$_POST['utm_source']??''),0,160),substr((string)($_GET['utm_medium']??$_POST['utm_medium']??''),0,160),substr((string)($_GET['utm_campaign']??$_POST['utm_campaign']??''),0,160),isset($_POST['marketing_consent']),$token]); $leadId=(int)$pdo->lastInsertId(); track_event((int)$landing['tenant_id'],$landingSlug,'lead_capture',$leadId); $notice='Recebemos seu contato. A equipe do hotel retornará em breve.'; }
         }
         require __DIR__.'/app/public_landing.php'; exit;
     }
