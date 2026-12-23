@@ -37,6 +37,6 @@ if ($Mode -eq 'New') {
     try {
         $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
         $result = Invoke-RestMethod -Uri $uri -Method Post -MaximumRedirection 0 -Body @{scheduler_token=$token;probe='1'}
-        $result | Select-Object ok,mode,last_completed_at,last_error
+        $result | Select-Object ok,mode,last_completed_at,last_error,worker_last_completed_at,worker_last_error
     } finally { $token = $null; [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
 }

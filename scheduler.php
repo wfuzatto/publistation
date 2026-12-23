@@ -14,8 +14,9 @@ if(!is_string($token) || !scheduler_request_authorized($token,envv('SCHEDULER_TO
 }
 if(($_POST['probe']??'')==='1') {
     try {
-        $status=db()->query('SELECT last_completed_at,last_error FROM worker_heartbeat WHERE id=2')->fetch();
-        echo json_encode(['ok'=>true,'mode'=>'probe','last_completed_at'=>$status['last_completed_at']??null,'last_error'=>isset($status['last_error'])?(int)$status['last_error']:null]);
+        $rows=db()->query('SELECT id,last_completed_at,last_error FROM worker_heartbeat WHERE id IN (1,2)')->fetchAll(PDO::FETCH_UNIQUE);
+        $status=$rows[2]??[]; $worker=$rows[1]??[];
+        echo json_encode(['ok'=>true,'mode'=>'probe','last_completed_at'=>$status['last_completed_at']??null,'last_error'=>isset($status['last_error'])?(int)$status['last_error']:null,'worker_last_completed_at'=>$worker['last_completed_at']??null,'worker_last_error'=>isset($worker['last_error'])?(int)$worker['last_error']:null]);
     } catch(Throwable) { http_response_code(503); echo '{"ok":false}'; }
     exit;
 }

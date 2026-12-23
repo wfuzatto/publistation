@@ -51,6 +51,7 @@ try:
     assert call('', {'scheduler_token': token}) == (200, {'ok': True})
     status, probe = call('', {'scheduler_token': token, 'probe': '1'})
     assert status == 200 and probe['last_completed_at'] and probe['last_error'] == 0
+    assert probe['worker_last_completed_at'] and probe['worker_last_error'] == 0
     print('Scheduler smoke passed: authentication, HTTPS, probe and worker execution.')
 finally:
     server.terminate()
