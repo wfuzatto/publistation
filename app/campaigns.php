@@ -1,0 +1,87 @@
+<?php
+declare(strict_types=1);
+
+function tenant_mail_config(int $tenant): array {
+    $get=static fn(string $key,string $fallback=''): string => secret_decrypt(setting_get($tenant,$key)) ?: $fallback;
+    return ['from'=>$get('mail_from',envv('MAIL_FROM')),'from_name'=>$get('mail_from_name',envv('MAIL_FROM_NAME','PubliStation')),'host'=>$get('smtp_host',envv('SMTP_HOST')),'port'=>(int)$get('smtp_port',envv('SMTP_PORT','587')),'username'=>$get('smtp_username',envv('SMTP_USERNAME')),'password'=>$get('smtp_password',envv('SMTP_PASSWORD')),'encryption'=>$get('smtp_encryption',envv('SMTP_ENCRYPTION','tls'))];
+}
+function valid_email_address(string $email): bool { return !preg_match('/[\r\n]/',$email) && filter_var($email,FILTER_VALIDATE_EMAIL)!==false; }
+function parse_template_components(string $raw): array {
+    $raw=trim($raw);
+    if($raw==='') return [];
+    if(strlen($raw)>8000) throw new RuntimeException('Os componentes do template não podem exceder 8 KB.');
+    try { $components=json_decode($raw,true,16,JSON_THROW_ON_ERROR); }
+    catch(JsonException) { throw new RuntimeException('Os componentes WhatsApp precisam estar em JSON válido.'); }
+    if(!is_array($components)||!array_is_list($components)||count($components)>10) throw new RuntimeException('Informe uma lista JSON com até 10 componentes de template.');
+    foreach($components as $component) {
+        if(!is_array($component)||!in_array($component['type']??null,['header','body','button'],true)||!is_array($component['parameters']??null)||!array_is_list($component['parameters'])||count($component['parameters'])>10) throw new RuntimeException('Cada componente precisa de tipo header, body ou button e uma lista de parâmetros.');
+        foreach($component['parameters'] as $parameter) if(!is_array($parameter)||($parameter['type']??null)!=='text'||!is_string($parameter['text']??null)||strlen($parameter['text'])>1024) throw new RuntimeException('Cada parâmetro de template deve usar type text e um texto de até 1024 bytes.');
+    }
+    return $components;
+}
+function queue_campaign(int $tenant,int $campaignId): array {
+    $pdo=db(); $q=$pdo->prepare('SELECT * FROM campaigns WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$campaignId]); $campaign=$q->fetch(); if(!$campaign) throw new RuntimeException('Campanha não encontrada.');
+    $enabled=envv('CAMPAIGN_DELIVERY_ENABLED','0')==='1';
+    if($enabled && $campaign['channel']==='email' && tenant_mail_config($tenant)['from']==='') throw new RuntimeException('Configure um remetente de e-mail neste espaço ou defina MAIL_FROM.');
+    if($enabled && $campaign['channel']==='whatsapp') { if(secret_decrypt(setting_get($tenant,'zapapi_token'))==='') throw new RuntimeException('Configure um token ZapAPI para este espaço.'); if(trim((string)$campaign['template_name'])==='') throw new RuntimeException('Campanhas de WhatsApp precisam de um modelo aprovado pela Meta.'); }
+    $contact=$campaign['channel']==='email'?'email':'phone';
+    $sql="SELECT l.id FROM leads l WHERE l.tenant_id=? AND l.marketing_consent_at IS NOT NULL AND l.unsubscribed_at IS NULL AND l.`$contact` IS NOT NULL AND l.`$contact`<>'' AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.tenant_id=l.tenant_id AND d.campaign_id=? AND d.lead_id=l.id AND d.status IN ('sent','submitted','queued','processing'))";
+    $q=$pdo->prepare($sql); $q->execute([$tenant,$campaignId]); $ids=array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN)); if(!$ids) throw new RuntimeException('Não há leads consentidos e elegíveis para esta campanha.');
+    $status=$enabled?'queued':'preview'; $insert=$pdo->prepare('INSERT INTO deliveries(tenant_id,campaign_id,lead_id,status) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE status=IF(status IN (\'sent\',\'submitted\'),status,VALUES(status)),error_text=NULL');
+    foreach($ids as $id) $insert->execute([$tenant,$campaignId,$id,$status]);
+    $q=$pdo->prepare('UPDATE campaigns SET status=? WHERE id=? AND tenant_id=?'); $q->execute([$status,$campaignId,$tenant]);
+    activity('campaign',$campaignId,$enabled?'queued':'preview',['contacts'=>count($ids),'channel'=>$campaign['channel']]);
+    return ['count'=>count($ids),'status'=>$status];
+}
+function smtp_reply($stream): string {
+    $result=''; do { $line=fgets($stream,2048); if($line===false) throw new RuntimeException('Conexão SMTP encerrada inesperadamente.'); $result.=$line; } while(strlen($line)>=4 && $line[3]==='-');
+    return $result;
+}
+function smtp_command($stream,string $command,array $codes): string {
+    if($command!=='') fwrite($stream,$command."\r\n"); $reply=smtp_reply($stream); $code=(int)substr($reply,0,3); if(!in_array($code,$codes,true)) throw new RuntimeException('Servidor SMTP retornou '.$code.'.'); return $reply;
+}
+function smtp_send(string $to,string $subject,string $body,string $unsubscribe,array $config): void {
+    $host=$config['host']; $port=(int)$config['port']; $encryption=strtolower($config['encryption']); $from=$config['from']; $fromName=$config['from_name'];
+    if(!valid_email_address($from)||!valid_email_address($to)||$host===''||preg_match('/[^A-Za-z0-9.:-]/',$host)||$port<1||$port>65535||!in_array($encryption,['tls','ssl','none'],true)) throw new RuntimeException('Configuração SMTP ou endereço de e-mail inválido.');
+    $context=stream_context_create(['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false]]); $target=($encryption==='ssl'?'ssl://':'').$host.':'.$port; $stream=@stream_socket_client($target,$errno,$errstr,15,STREAM_CLIENT_CONNECT,$context); if(!$stream) throw new RuntimeException('Não foi possível conectar ao SMTP.'); stream_set_timeout($stream,15);
+    try {
+        smtp_reply($stream); smtp_command($stream,'EHLO publistation.local',[250]);
+        if($encryption==='tls') { smtp_command($stream,'STARTTLS',[220]); if(!stream_socket_enable_crypto($stream,true,STREAM_CRYPTO_METHOD_TLS_CLIENT)) throw new RuntimeException('Não foi possível iniciar TLS no SMTP.'); smtp_command($stream,'EHLO publistation.local',[250]); }
+        $username=$config['username']; if($username!=='') { smtp_command($stream,'AUTH LOGIN',[334]); smtp_command($stream,base64_encode($username),[334]); smtp_command($stream,base64_encode($config['password']),[235]); }
+        smtp_command($stream,'MAIL FROM:<'.$from.'>',[250]); smtp_command($stream,'RCPT TO:<'.$to.'>',[250,251]); smtp_command($stream,'DATA',[354]);
+        $encodedSubject='=?UTF-8?B?'.base64_encode(str_replace(["\r","\n"],'',$subject)).'?='; $encodedName='=?UTF-8?B?'.base64_encode(str_replace(["\r","\n"],'',$fromName)).'?=';
+        $headers=['From: '.$encodedName.' <'.$from.'>','To: <'.$to.'>','Subject: '.$encodedSubject,'Date: '.date(DATE_RFC2822),'Message-ID: <'.bin2hex(random_bytes(12)).'@publistation.local>','MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','List-Unsubscribe: <'.$unsubscribe.'>','List-Unsubscribe-Post: List-Unsubscribe=One-Click'];
+        $message=implode("\r\n",$headers)."\r\n\r\n".chunk_split(base64_encode($body."\n\nCancelar inscrição: ".$unsubscribe),76,"\r\n")."\r\n."; smtp_command($stream,$message,[250]); smtp_command($stream,'QUIT',[221]);
+    } finally { fclose($stream); }
+}
+function send_campaign_delivery(array $campaign,array $lead): array {
+    $pdo=db(); $unsubscribe=rtrim(envv('APP_URL',''),'/?').'/?unsubscribe='.rawurlencode((string)$lead['unsubscribe_token']);
+    if($campaign['channel']==='email') {
+        if(!valid_email_address((string)$lead['email'])) throw new RuntimeException('O endereço de e-mail do lead é inválido.');
+        $subject=str_replace(["\r","\n"],'',(string)($campaign['subject']?:$campaign['name']));
+        $config=tenant_mail_config((int)$campaign['tenant_id']);
+        if($config['host']!=='') smtp_send((string)$lead['email'],$subject,(string)$campaign['body'],$unsubscribe,$config);
+        else {
+            $from=$config['from']; if(!valid_email_address($from)) throw new RuntimeException('Remetente de e-mail inválido.'); $name=str_replace(["\r","\n"],'',$config['from_name']); $headers='From: =?UTF-8?B?'.base64_encode($name).'?= <'.$from.'>'."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nList-Unsubscribe: <".$unsubscribe.'>'."\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click";
+            if(!mail((string)$lead['email'],$subject,(string)$campaign['body']."\n\nCancelar inscrição: ".$unsubscribe,$headers)) throw new RuntimeException('A função mail() recusou o envio. Configure SMTP_HOST para usar SMTP autenticado.');
+        }
+        return ['sent',null];
+    }
+    $token=secret_decrypt(setting_get((int)$campaign['tenant_id'],'zapapi_token')); if($token===''||!function_exists('curl_init')) throw new RuntimeException('Token ZapAPI ou extensão cURL ausente.');
+    $url=rtrim(envv('ZAPAPI_BASE_URL','https://zapapi.inf.br'),'/').'/v1/messages'; $template=['name'=>$campaign['template_name'],'language'=>['code'=>$campaign['template_language']?:'pt_BR']]; $components=parse_template_components((string)($campaign['template_components']??'')); if($components) $template['components']=$components; $payload=['to'=>preg_replace('/\D/','',(string)$lead['phone']),'type'=>'template','template'=>$template];
+    $ch=curl_init($url); curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>20,CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$token,'Idempotency-Key: publistation-'.$campaign['campaign_id'].'-'.$lead['lead_id'],'Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode($payload,JSON_UNESCAPED_UNICODE)]); $resp=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); $networkError=curl_error($ch); curl_close($ch);
+    if(($code===200||$code===202) && $resp) { $data=json_decode((string)$resp,true); return ['submitted',(string)($data['job_id']??$data['id']??'')?:null]; }
+    throw new RuntimeException('ZapAPI rejeitou o envio (HTTP '.$code.'). '.$networkError);
+}
+function run_campaign_worker(int $limit=25): array {
+    $limit=max(1,min(100,$limit)); $pdo=db(); $q=$pdo->query("SELECT d.id delivery_id,d.tenant_id,d.campaign_id,d.lead_id,c.name,c.channel,c.subject,c.body,c.template_name,c.template_language,c.template_components,c.status campaign_status,l.email,l.phone,l.unsubscribe_token FROM deliveries d JOIN campaigns c ON c.id=d.campaign_id AND c.tenant_id=d.tenant_id JOIN leads l ON l.id=d.lead_id AND l.tenant_id=d.tenant_id WHERE d.status='queued' AND c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW()) AND l.marketing_consent_at IS NOT NULL AND l.unsubscribed_at IS NULL ORDER BY d.id ASC LIMIT ".$limit);
+    $rows=$q->fetchAll(); $sent=0;$failed=0;
+    foreach($rows as $row) {
+        $claim=$pdo->prepare("UPDATE deliveries SET status='processing',claimed_at=NOW(),last_attempt_at=NOW(),attempts=attempts+1 WHERE id=? AND status='queued'"); $claim->execute([$row['delivery_id']]); if($claim->rowCount()!==1) continue;
+        $set=$pdo->prepare("UPDATE campaigns SET status='processing' WHERE id=? AND tenant_id=? AND status='queued'"); $set->execute([$row['campaign_id'],$row['tenant_id']]);
+        try { [$status,$providerId]=send_campaign_delivery($row,$row); $u=$pdo->prepare('UPDATE deliveries SET status=?,provider_id=?,error_text=NULL,sent_at=IF(?=\'sent\',NOW(),NULL) WHERE id=? AND tenant_id=?'); $u->execute([$status,$providerId,$status,$row['delivery_id'],$row['tenant_id']]); $sent++; }
+        catch(Throwable $e) { $u=$pdo->prepare("UPDATE deliveries SET status='failed',error_text=? WHERE id=? AND tenant_id=?"); $u->execute([mb_substr($e->getMessage(),0,490),$row['delivery_id'],$row['tenant_id']]); $failed++; }
+    }
+    $pdo->exec("UPDATE campaigns c SET c.status=IF(EXISTS(SELECT 1 FROM deliveries d WHERE d.campaign_id=c.id AND d.tenant_id=c.tenant_id AND d.status='queued'),'queued',IF(EXISTS(SELECT 1 FROM deliveries d WHERE d.campaign_id=c.id AND d.tenant_id=c.tenant_id AND d.status='failed'),'completed_with_errors','sent')) WHERE c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW())");
+    return ['claimed'=>count($rows),'sent'=>$sent,'failed'=>$failed];
+}

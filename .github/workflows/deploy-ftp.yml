@@ -1,0 +1,167 @@
+name: Publish PubliStation to Locaweb by FTP
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ftp_path:
+        description: Remote folder. Defaults to /public_html/publistation
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publistation-locaweb-ftp
+  cancel-in-progress: false
+
+jobs:
+  quality-gates:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: publistation-ci-only
+          MARIADB_DATABASE: publistation_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: publistation_ci
+      DB_USERNAME: root
+      DB_PASSWORD: publistation-ci-only
+      APP_KEY: ci-publistation-tests-only-random-key-94aa8b71
+      APP_DEBUG: 0
+      APP_URL: http://127.0.0.1:8080
+      BRAVE_SEARCH_URL: http://127.0.0.1:8086/res/v1/web/search
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, mbstring, openssl, pdo_mysql
+          coverage: none
+      - name: Lint PHP and run tests
+        run: |
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+          php tests/unit.php
+          php tests/qa.php
+          php -S 127.0.0.1:8080 -t . >/tmp/publistation-php.log 2>&1 &
+          server_pid=$!
+          php -S 127.0.0.1:8086 tests/mock_brave.php >/tmp/publistation-brave-mock.log 2>&1 &
+          brave_pid=$!
+          php -S 127.0.0.1:8087 tests/mock_zapapi.php >/tmp/publistation-zapapi-mock.log 2>&1 &
+          zapapi_pid=$!
+          php tests/mock_smtp.php >/tmp/publistation-smtp-mock.log 2>&1 &
+          smtp_pid=$!
+          trap 'kill "$server_pid" "$brave_pid" "$zapapi_pid" "$smtp_pid"' EXIT
+          for attempt in $(seq 1 15); do
+            if curl --silent --fail http://127.0.0.1:8080/?health=1 >/dev/null; then break; fi
+            sleep 1
+          done
+          python3 tests/http_smoke.py
+          CAMPAIGN_DELIVERY_ENABLED=1 ZAPAPI_BASE_URL=http://127.0.0.1:8087 php tests/provider_smoke.php
+          worker_result=$(php worker.php --limit=1 --municipal-limit=1)
+          echo "$worker_result"
+          echo "$worker_result" | python3 -c 'import json,sys; result=json.load(sys.stdin)["municipal_search"]; assert result["completed"] == 1 and result["candidates"] == 1, result'
+          python3 bin/ftp_deploy.py --dry-run
+
+  deploy:
+    needs: quality-gates
+    runs-on: ubuntu-latest
+    env:
+      FTP_HOST: ${{ secrets.FTP_HOST || secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_PATH: ${{ inputs.ftp_path || secrets.FTP_PATH || '/public_html/publistation' }}
+      FTP_PROTOCOL: ftp
+      FTP_PORT: '21'
+      APP_URL: ${{ secrets.APP_URL || secrets.SITE_URL }}
+      APP_KEY: ${{ secrets.APP_KEY }}
+      LOCAWEB_DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST }}
+      LOCAWEB_DB_PORT: ${{ secrets.LOCAWEB_DB_PORT || secrets.DB_PORT || '3306' }}
+      LOCAWEB_DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME }}
+      LOCAWEB_DB_USERNAME: ${{ secrets.LOCAWEB_DB_USERNAME || secrets.DB_USERNAME || secrets.DB_USER }}
+      LOCAWEB_DB_PASSWORD: ${{ secrets.LOCAWEB_DB_PASSWORD || secrets.DB_PASSWORD }}
+      CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deployment settings
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST || secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          APP_URL: ${{ secrets.APP_URL || secrets.SITE_URL }}
+          APP_KEY: ${{ secrets.APP_KEY }}
+          DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST }}
+          DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME }}
+          DB_USERNAME: ${{ secrets.LOCAWEB_DB_USERNAME || secrets.DB_USERNAME || secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.LOCAWEB_DB_PASSWORD || secrets.DB_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          required = ['FTP_HOST', 'FTP_USERNAME', 'FTP_PASSWORD', 'APP_URL', 'APP_KEY', 'DB_HOST', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD']
+          missing = [key for key in required if not os.environ.get(key)]
+          if missing:
+              print('Missing required GitHub Actions secrets: ' + ', '.join(missing), file=sys.stderr)
+              sys.exit(1)
+          if not os.environ['APP_URL'].startswith('https://'):
+              print('APP_URL must use HTTPS.', file=sys.stderr)
+              sys.exit(1)
+          if len(os.environ['APP_KEY']) < 32:
+              print('APP_KEY must contain at least 32 characters.', file=sys.stderr)
+              sys.exit(1)
+          if os.environ.get('CAMPAIGN_DELIVERY_ENABLED', '0') not in ('0', '1'):
+              print('CAMPAIGN_DELIVERY_ENABLED must be 0 or 1.', file=sys.stderr)
+              sys.exit(1)
+          for key in required:
+              if '\n' in os.environ[key] or '\r' in os.environ[key]:
+                  print(key + ' must be a single line.', file=sys.stderr)
+                  sys.exit(1)
+          print('FTP, site URL and database configuration are present.')
+          PY
+      - name: Generate private runtime configuration
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          values = {
+              'APP_NAME': 'PubliStation',
+              'APP_URL': os.environ['APP_URL'],
+              'APP_KEY': os.environ['APP_KEY'],
+              'APP_TIMEZONE': 'America/Sao_Paulo',
+              'APP_DEBUG': '0',
+              'DB_HOST': os.environ['LOCAWEB_DB_HOST'],
+              'DB_PORT': os.environ['LOCAWEB_DB_PORT'],
+              'DB_DATABASE': os.environ['LOCAWEB_DB_DATABASE'],
+              'DB_USERNAME': os.environ['LOCAWEB_DB_USERNAME'],
+              'DB_PASSWORD': os.environ['LOCAWEB_DB_PASSWORD'],
+              'ZAPAPI_BASE_URL': 'https://zapapi.inf.br',
+              'CAMPAIGN_DELIVERY_ENABLED': os.environ['CAMPAIGN_DELIVERY_ENABLED'],
+          }
+          path = Path(os.environ['RUNNER_TEMP']) / 'publistation.runtime.env'
+          path.write_text(''.join(f'{key}={json.dumps(value, ensure_ascii=False)}\n' for key, value in values.items()), encoding='utf-8')
+          path.chmod(0o600)
+          print('Private runtime configuration prepared outside the checkout.')
+          PY
+      - name: Upload with plain FTP on port 21
+        run: python3 bin/ftp_deploy.py --runtime-env "$RUNNER_TEMP/publistation.runtime.env"
+      - name: Run deployed HTTP smoke test
+        run: |
+          response=$(curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-connrefused "${APP_URL%/}/?health=1")
+          if [[ "$response" != *'"ok":true'* ]]; then
+            echo 'Deployed health endpoint did not return ok.' >&2
+            exit 1
+          fi
+          echo 'Deployed application health check passed.'

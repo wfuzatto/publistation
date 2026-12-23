@@ -2,9 +2,15 @@
 
 ## Objetivo do programa
 
-Construir e entregar o PubliStation, uma plataforma web nativamente multitenant para marketing e vendas de hotelaria, até que esteja pronta e funcional para uso real. O sistema deverá operar na Locaweb e funcionar localmente em ambiente XAMPP.
+Construir o PubliStation como plataforma web nativamente multitenant para marketing e vendas de hotelaria. A primeira versão deve funcionar no XAMPP, estar pronta para smoke test e QA e ser publicada na Locaweb por FTP simples.
 
 Cada hotel será um tenant desde o início. A separação de dados e permissões precisa fazer parte da arquitetura, cobrindo usuários, contatos, oportunidades, campanhas, páginas, reservas, relatórios, integrações e arquivos. Nenhum hotel deverá acessar os dados de outro.
+
+## Decisões de implementação do primeiro produto
+
+A primeira versão funcional usa um monólito modular em PHP 8.1+, MariaDB/MySQL, HTML e CSS. Essa base roda no XAMPP e na hospedagem compartilhada. O isolamento multitenant é feito por `tenant_id` em todas as áreas de negócio, com permissões por perfil e segredos cifrados por chave de ambiente. O deploy usa GitHub Actions e FTP simples na porta 21, conforme a exigência operacional do projeto.
+
+A entrega inicial inclui radar geográfico e calendário, revisão humana de feriados municipais, CRM com consentimento e descadastro, landing pages com apoio de IA, campanhas de e-mail e WhatsApp, registro de reservas, atribuição, equipe e trilha de atividade. O calendário municipal depende de uma chave Brave por tenant. A IA real depende de uma chave OpenAI. O modo de campanha inicia em prévia e exige configuração explícita antes de enviar.
 
 ## Problema e proposta
 
@@ -38,9 +44,9 @@ A hipótese inicial de mercado são hotéis e pousadas independentes de lazer, c
 
 ## Fases de evolução
 
-### 1. Descoberta
+### 1. Descoberta e fundação técnica
 
-Mapear hotel-alvo, cidade de origem, temporadas, noites ociosas, canais de reserva, qualidade dos dados, limites de preço e ciclo de atendimento. Especificar entidades, permissões e fronteiras de tenant antes de escolher a implementação.
+O escopo inicial, o modelo multitenant, as permissões, o radar de oportunidades e a base PHP/MariaDB foram definidos no repositório. As regras comerciais, fontes de dados e integrações devem continuar sendo validadas no piloto.
 
 ### 2. Piloto regional
 
@@ -54,18 +60,18 @@ Aprender com a distribuição de reservas por origem e canal, testar mensagens e
 
 Concluir testes ponta a ponta, segurança e isolamento entre tenants. Validar implantação Locaweb, ambiente local XAMPP, monitoramento, logs, backup, restauração, recuperação de falhas e documentação operacional.
 
-## Critérios de conclusão
+## Critérios da primeira versão funcional
 
-O PubliStation poderá ser considerado funcional quando:
+A primeira versão está pronta para smoke test e QA quando:
 
-- Um hotel puder configurar sua unidade, localização, raio, usuários, estoque e limites comerciais.
-- O motor apresentar oportunidades, fontes, cidade, estadia possível e antecedência recomendada.
-- A equipe puder revisar, aprovar, alterar ou recusar oportunidades e ofertas.
-- Uma landing page puder ser preparada e publicada, gerar um lead identificável e preservar a origem e consentimento.
-- Campanhas autorizadas puderem ser operadas nos canais integrados, com histórico de envio e descadastro.
-- Reservas e estadias puderem ser registradas ou conciliadas, permitindo analisar o resultado da campanha.
+- Hotéis puderem criar espaços separados, configurar localização, raio e equipe.
+- O motor apresentar cidades, fontes, feriados candidatos, prioridades e antecedência explicável.
+- A equipe puder validar feriados municipais antes de usá-los no radar.
+- Landing pages capturarem leads e UTMs, com autorização de retorno separada do opt-in de marketing.
+- Campanhas puderem ser pré-visualizadas e testadas contra mocks, com consentimento, fila e descadastro.
+- Reservas puderem ser registradas manualmente e atribuídas a leads.
 - Testes comprovarem separação de dados entre tenants, incluindo tentativas de acesso cruzado.
-- O sistema estiver instalado e validado na Locaweb e em ambiente XAMPP.
+- A suíte de unit, tenant isolation, HTTP smoke e mocks passar, seguida por health check após deploy na Locaweb.
 - Operação, falhas, backups e recuperação estiverem documentados e testados.
 
 ## Limites iniciais
@@ -74,4 +80,4 @@ O foco é descobrir demanda, captar contatos, atender interessados e medir reser
 
 ## Repositório de trabalho
 
-O repositório [wfuzatto/publistation](https://github.com/wfuzatto/publistation) é a fonte central do projeto até o produto estar pronto e funcional. Planejamento, decisões, requisitos, código, testes, documentação, integrações e preparação de implantação devem permanecer versionados nele. Este documento registra o planejamento, sem iniciar a implementação.
+O repositório [wfuzatto/publistation](https://github.com/wfuzatto/publistation) é a fonte central do projeto até o produto estar pronto e funcional. Planejamento, decisões, requisitos, código, testes, documentação, integrações e preparação de implantação devem permanecer versionados nele. Este documento mantém a estratégia e o plano de evolução. Código, testes e implantação em andamento ficam versionados no mesmo repositório.

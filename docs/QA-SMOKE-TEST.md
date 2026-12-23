@@ -1,0 +1,46 @@
+# Roteiro de smoke test e QA
+
+## Verificações automáticas
+
+No PowerShell com XAMPP instalado:
+
+```powershell
+Get-ChildItem -Path . -Filter *.php -Recurse | ForEach-Object { C:\xampp\php\php.exe -l $_.FullName }
+C:\xampp\php\php.exe tests\unit.php
+C:\xampp\php\php.exe tests\qa.php
+# Com servidor local em http://127.0.0.1:8080 e banco vazio
+python tests\http_smoke.py
+```
+
+`unit.php` verifica calendário, estados, distância, antecedência, score, permissões, cifra, e-mail e componentes de template WhatsApp. `qa.php` verifica schema e isolamento entre tenants sem manter fixtures. `http_smoke.py` valida cadastro de mais de um tenant, páginas, landing page, consentimentos separados, prévia de campanha e descadastro. `provider_smoke.php` envia uma campanha de e-mail e outra de WhatsApp para mocks locais, incluindo variáveis de template.
+
+## Fluxo web manual
+
+1. Configure `.env`, crie o banco e abra `/?health=1`. A resposta deve incluir `"ok":true`.
+2. Crie o primeiro tenant, hotel e proprietário. Copie o slug do espaço mostrado após a instalação.
+3. Entre novamente e abra Visão geral, Radar, Leads, Campanhas, Landing pages, Funil, Configurações e Rastreabilidade. Nenhuma página deve exibir erro de PHP.
+4. Crie um acesso de equipe, entre com a senha inicial, confirme a troca obrigatória e valide as permissões do novo perfil.
+5. Configure coordenadas e raio. Consulte cidades próximas ou adicione uma cidade manualmente.
+6. Gere oportunidades e confirme as datas, cidades, score, antecedência e justificativa.
+7. Pesquise feriados municipais. Confira que os resultados começam pendentes, abrem a fonte e só entram como validados após revisão.
+8. Enfileire as cidades para busca municipal. Confirme o estado da fila e que o cron converte respostas em candidatos pendentes.
+9. Na landing page, aceite o retorno do hotel sem marcar marketing e confirme que a campanha não inclui esse contato. Repita com o opt-in marcado e confirme a elegibilidade. Revogue a autorização pelo CRM.
+10. Publique uma landing page. Abra a URL pública com `utm_source=qa&utm_campaign=smoke`, envie o formulário com autorização e confirme o lead no CRM.
+11. Crie campanha e use Executar com `CAMPAIGN_DELIVERY_ENABLED=0`. Confirme prévia sem mensagem real.
+12. Registre uma reserva ligada ao lead e confira o estágio e a receita no Funil.
+13. Consulte Rastreabilidade e veja eventos de visita, captura, alterações e campanhas.
+
+## Teste isolado de WhatsApp
+
+Para QA local, os mocks `tests/mock_brave.php`, `tests/mock_zapapi.php` e `tests/mock_smtp.php` não alcançam provedores reais. O teste de provedor usa um token fictício, valida `Idempotency-Key`, envia componentes JSON do modelo WhatsApp e confirma `submitted` para a aceitação assíncrona da ZapAPI. O e-mail usa o servidor SMTP local de teste. Não use esses mocks em produção.
+
+## Critérios de aceite de publicação
+
+- Lint e testes locais sem falha.
+- HTTP smoke local com migração aplicada.
+- Login, tenant e formulários funcionais.
+- Prévia de campanha não aciona provedor.
+- Fila de teste confirma autenticação e idempotência contra mock.
+- Dois tenants com contatos diferentes veem somente os próprios registros.
+- Arquivos `.env`, credenciais, banco e artefatos locais ausentes do commit.
+- Workflow GitHub Actions publica por FTP simples na porta 21 e verifica a resposta HTTP após o upload.

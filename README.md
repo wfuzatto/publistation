@@ -1,45 +1,70 @@
 # PubliStation
 
-## Estado atual
+Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A aplicação está sendo construída em PHP 8.1+ e MariaDB/MySQL para rodar no XAMPP e em hospedagem compartilhada da Locaweb.
 
-O projeto está em fase de planejamento estratégico. Este repositório começou com documentação de produto. Nenhum código de aplicação foi criado nesta etapa.
+## Funcionalidades implementadas
 
-## Objetivo do programa
+- Cadastro inicial e autoatendimento para criar novos espaços de hotel, gestão de equipe com perfis e separação de registros por tenant. Senhas de equipe obrigam troca no primeiro login.
+- Hotel, coordenadas, raio configurável e descoberta de localidades próximas usando OpenStreetMap Overpass.
+- Radar de oportunidades com feriados nacionais consultados na BrasilAPI e calendário local de contingência, datas de interesse hoteleiro e eventos municipais.
+- Fila automática para pesquisar feriados municipais de todas as cidades com UF conhecida no raio. O cron processa as pesquisas e guarda URL/trecho como candidatos pendentes de revisão. A busca individual continua disponível.
+- Antecedência de campanha calculada por categoria e distância, com score e justificativa para cada oportunidade.
+- CRM com origem, UTMs, autorização de contato, descadastro e etapas do funil.
+- Landing pages públicas de captura com consentimento separado para responder ao pedido e para receber marketing, aviso de privacidade, honeypot básico e registro de visitas/conversões.
+- Campanhas de e-mail e WhatsApp. Prévia segura por padrão, fila em lotes, SMTP/mail() e ZapAPI com modelo aprovado, variáveis de template e idempotência.
+- Assistente de copy com OpenAI quando a chave por tenant é configurada, além de texto-base local.
+- Registro de reservas e atribuição, painel e trilha de atividade do tenant.
 
-Construir e entregar o **PubliStation**, uma plataforma web nativamente multitenant para marketing e vendas de hotelaria, até que esteja pronta e funcional para uso real. A plataforma será hospedada na Locaweb e deverá funcionar localmente em ambiente XAMPP.
+## Instalação local com XAMPP
 
-Cada hotel será um tenant desde a arquitetura inicial. Usuários, contatos, campanhas, configurações, oportunidades, resultados, integrações e dados analíticos deverão permanecer isolados por tenant, com controles explícitos de acesso.
+1. Copie `.env.example` para `.env` e gere uma chave exclusiva com `php -r "echo bin2hex(random_bytes(32));"`.
+2. Edite `APP_URL`, `APP_KEY` e os dados do MariaDB. Crie um banco vazio chamado `publistation` no phpMyAdmin.
+3. Aponte o VirtualHost do Apache para a pasta do repositório ou coloque o projeto sob `htdocs`.
+4. Abra a URL configurada. A aplicação aplica as migrações e mostra o cadastro inicial do tenant.
+5. O primeiro cadastro cria o hotel, o usuário proprietário e o município-base. Depois da configuração inicial, a tela de entrada permite que outros hotéis criem espaços independentes.
 
-## Escopo estratégico
+PHP precisa das extensões `pdo_mysql`, `curl`, `mbstring`, `openssl` e `iconv`. Ative `mod_rewrite` e permita `.htaccess` no Apache. A instalação não precisa do Composer.
 
-- Motor de oportunidades para feriados, possíveis emendas, eventos e ocasiões de viagem.
-- Cidades de origem em raio configurável, sinais geográficos explicáveis e prazo recomendado de campanha.
-- Landing pages editáveis com apoio de IA.
-- Captação de leads e CRM hoteleiro.
-- Campanhas por e-mail e WhatsApp com controles de autorização, frequência e descadastro.
-- Funil comercial de interesse, cotação, reserva e estadia.
-- Rastreamento de origem e resultados até a reserva realizada.
-- Indicadores de custo, receita e margem para avaliar campanhas.
-- Integrações progressivas com motores de reserva e sistemas de gestão hoteleira.
+## Configuração por hotel
 
-## Documentos estratégicos
+Em **Configurações**, informe coordenadas e raio. A descoberta geográfica consulta Overpass. A busca de feriados municipais requer uma chave da Brave Search API. E-mail, WhatsApp, IA, Brave Search e aviso de privacidade são configurados por tenant, e os valores são cifrados com AES-256-GCM usando `APP_KEY`.
 
-- [Planejamento estratégico do PubliStation](docs/PLANEJAMENTO-ESTRATEGICO.md)
-- [Planejamento do motor de oportunidades](docs/MOTOR-DE-OPORTUNIDADES.md)
+No radar, a busca municipal apenas sugere datas. A equipe deve conferir a lei municipal ou a página oficial antes de marcar o candidato como confirmado. A BrasilAPI alimenta feriados nacionais e estaduais quando está acessível. O calendário calculado localmente serve como contingência e inclui os principais feriados móveis e datas hoteleiras.
 
-## Critérios para considerar o produto funcional
+## Campanhas e worker
 
-1. Um hotel consegue configurar seus dados, mercados, raio, estoque e limites comerciais.
-2. O motor identifica oportunidades, apresenta evidências e recomenda datas e cidades com explicação.
-3. As tarefas do hotel podem ser aprovadas, revisadas, recusadas e acompanhadas.
-4. O hotel consegue preparar e publicar uma página, captar um lead e atendê-lo nos canais integrados.
-5. A equipe consegue acompanhar o funil até uma reserva e registrar ou conciliar a estadia.
-6. Os dados e permissões de tenants diferentes permanecem isolados, com testes para tentativas de acesso cruzado.
-7. A implantação Locaweb e o ambiente local XAMPP são validados.
-8. Monitoramento, logs, backup, restauração, tratamento de falhas e documentação operacional estão disponíveis.
+`CAMPAIGN_DELIVERY_ENABLED=0` mantém as campanhas em modo de prévia. Para habilitar envios, configure SMTP ou `MAIL_FROM`, credenciais ZapAPI por tenant e modelos Meta aprovados, e só então altere o indicador do ambiente para `1`.
 
-## Repositório único do projeto
+Agende `php /caminho/para/publistation/worker.php --limit=25 --municipal-limit=1` no cron da hospedagem. Cada execução processa até 100 entregas e uma pesquisa municipal, por padrão. E-mail usa SMTP autenticado quando `SMTP_HOST` estiver configurado e `mail()` como contingência. WhatsApp usa `/v1/messages`, `Idempotency-Key` estável por lead e componentes JSON opcionais para variáveis de cabeçalho, corpo e botões. O estado `submitted` significa que a ZapAPI aceitou o job, não que a Meta confirmou a entrega.
 
-Este repositório é a fonte central do PubliStation até o produto estar pronto e funcional. Planejamento, decisões de arquitetura, especificações, código, testes, documentação, dados de apoio, integrações, preparação de implantação e manutenção devem ser versionados aqui. Não criar uma implementação paralela fora deste repositório.
+As campanhas usam somente opt-in explícito de marketing. O consentimento para responder a um pedido não habilita campanhas. A inscrição pode ser cancelada pelo link público de preferências ou pela equipe no CRM. Para WhatsApp, configure um template aprovado com instrução clara de opt-out e registre pedidos de saída no CRM. O processamento automático de respostas `SAIR` ainda não está incluído.
 
-A organização, convenções de contribuição, arquitetura e escolhas tecnológicas serão registradas e revisadas aqui antes de cada fase de implementação. O escopo permanece em planejamento até o início explícito do desenvolvimento.
+## Verificação e smoke test
+
+```powershell
+C:\xampp\php\php.exe -l index.php
+C:\xampp\php\php.exe tests\unit.php
+C:\xampp\php\php.exe tests\qa.php
+# Inicie um servidor PHP numa base vazia e execute o smoke HTTP
+python tests\http_smoke.py
+```
+
+`tests/qa.php` usa o banco configurado no `.env`, cria duas identidades temporárias em transação e confirma o isolamento básico. `tests/http_smoke.py` deve rodar contra uma base vazia e valida cadastro de tenants, páginas autenticadas, consentimentos, landing page, captura, prévia e descadastro. `tests/provider_smoke.php` usa mocks locais de SMTP e ZapAPI para conferir campanhas de e-mail e WhatsApp com variáveis de template. O workflow CI executa todo esse conjunto automaticamente. Para conferir uma instalação ativa, acesse `/?health=1`. O endpoint retorna apenas estado e versão de schema, sem credenciais.
+
+Os mocks `tests/mock_brave.php`, `tests/mock_zapapi.php` e `tests/mock_smtp.php` servem para validar filas sem consultar provedores reais nem enviar mensagens. Não os publique como endpoints de produção.
+
+## Segurança e operação
+
+- Nunca versione `.env`, tokens, senhas ou cópias de banco. O `.gitignore` exclui o arquivo.
+- Use `APP_KEY` aleatória de pelo menos 32 caracteres e mantenha cópia protegida. Perder ou trocar essa chave torna segredos já salvos ilegíveis.
+- Use HTTPS no site. Cookies de sessão são `HttpOnly` e `SameSite=Lax`, com flag `Secure` em HTTPS.
+- Proteja o banco com usuário exclusivo e privilégio somente no banco da aplicação. Faça backup antes de atualizar.
+- O deployment FTP planejado usa FTP simples na porta 21 conforme o fluxo do ZapAPI. FTP transmite arquivos e credenciais sem criptografia, então limite o acesso e prefira credenciais dedicadas e rotacionáveis.
+
+## Planejamento do produto
+
+- [Planejamento estratégico](docs/PLANEJAMENTO-ESTRATEGICO.md)
+- [Motor de oportunidades](docs/MOTOR-DE-OPORTUNIDADES.md)
+- [Arquitetura, fontes e operação](docs/ARQUITETURA-E-OPERACAO.md)
+- [Plano de implantação Locaweb](docs/IMPLANTACAO-LOCAWEB.md)
+- [Roteiro de smoke test e QA](docs/QA-SMOKE-TEST.md)

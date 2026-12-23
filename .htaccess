@@ -1,0 +1,10 @@
+Options -Indexes
+DirectoryIndex index.php
+<FilesMatch "^(\.env|\.git|composer\.(json|lock)|README\.md|.*\.sql)$">
+  Require all denied
+</FilesMatch>
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^\.git/ - [F,L,NC]
+  RewriteRule ^(app|database|docs|tests|storage)/ - [F,L,NC]
+</IfModule>

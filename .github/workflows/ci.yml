@@ -1,0 +1,73 @@
+name: PubliStation CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: publistation-ci-only
+          MARIADB_DATABASE: publistation_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: publistation_ci
+      DB_USERNAME: root
+      DB_PASSWORD: publistation-ci-only
+      APP_KEY: ci-publistation-tests-only-random-key-94aa8b71
+      APP_DEBUG: 0
+      APP_URL: http://127.0.0.1:8080
+      BRAVE_SEARCH_URL: http://127.0.0.1:8086/res/v1/web/search
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, mbstring, openssl, pdo_mysql
+          coverage: none
+      - name: Lint PHP
+        run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+      - name: Unit tests
+        run: php tests/unit.php
+      - name: Database and tenant isolation QA
+        run: php tests/qa.php
+      - name: HTTP smoke test
+        run: |
+          php -S 127.0.0.1:8080 -t . >/tmp/publistation-php.log 2>&1 &
+          server_pid=$!
+          php -S 127.0.0.1:8086 tests/mock_brave.php >/tmp/publistation-brave-mock.log 2>&1 &
+          brave_pid=$!
+          php -S 127.0.0.1:8087 tests/mock_zapapi.php >/tmp/publistation-zapapi-mock.log 2>&1 &
+          zapapi_pid=$!
+          php tests/mock_smtp.php >/tmp/publistation-smtp-mock.log 2>&1 &
+          smtp_pid=$!
+          trap 'kill "$server_pid" "$brave_pid" "$zapapi_pid" "$smtp_pid"' EXIT
+          for attempt in $(seq 1 15); do
+            if curl --silent --fail http://127.0.0.1:8080/?health=1 >/dev/null; then break; fi
+            sleep 1
+          done
+          python3 tests/http_smoke.py
+          CAMPAIGN_DELIVERY_ENABLED=1 ZAPAPI_BASE_URL=http://127.0.0.1:8087 php tests/provider_smoke.php
+          worker_result=$(php worker.php --limit=1 --municipal-limit=1)
+          echo "$worker_result"
+          echo "$worker_result" | python3 -c 'import json,sys; result=json.load(sys.stdin)["municipal_search"]; assert result["completed"] == 1 and result["candidates"] == 1, result'
+      - name: Validate FTP release manifest
+        run: python3 bin/ftp_deploy.py --dry-run
