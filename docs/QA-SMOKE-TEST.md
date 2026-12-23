@@ -29,6 +29,7 @@ python tests\http_smoke.py
 11. Crie campanha e use Executar com `CAMPAIGN_DELIVERY_ENABLED=0`. Confirme prévia sem mensagem real.
 12. Registre uma reserva ligada ao lead e confira o estágio e a receita no Funil.
 13. Consulte Rastreabilidade e veja eventos de visita, captura, alterações e campanhas.
+14. No Radar, abra uma campanha para uma cidade. Confira a data sugerida e valide que a prévia inclui apenas contatos com cidade, UF e opt-in correspondentes. Atualize a origem ou revogue o opt-in antes do processamento e confirme que a entrega é ignorada.
 
 ## Teste isolado de WhatsApp
 

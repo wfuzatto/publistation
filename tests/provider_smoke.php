@@ -33,6 +33,20 @@ try {
     $worker=run_campaign_worker(10); if($worker['failed']!==0||$worker['sent']!==1) throw new RuntimeException('Email local SMTP mock delivery failed.');
     $q=$pdo->prepare('SELECT status FROM deliveries WHERE tenant_id=? AND campaign_id=? AND lead_id=?'); $q->execute([$tenantId,$emailId,$leadId]);
     if($q->fetchColumn()!=='sent') throw new RuntimeException('Email delivery was not recorded as sent by the local SMTP mock.');
+    $pdo->prepare("UPDATE leads SET origin_city='Campinas / SP' WHERE id=?")->execute([$leadId]);
+    $audience=json_encode(['city'=>'Campinas','state'=>'SP','event'=>'QA','event_date'=>'2027-01-14','suggested_start'=>'2026-12-01']);
+    $q=$pdo->prepare("INSERT INTO campaigns(tenant_id,name,channel,body,audience_spec,status) VALUES(?,?,'email',?,?,'draft')");
+    $q->execute([$tenantId,'Provider QA Segmento','Conteúdo QA',$audience]); $segmentId=(int)$pdo->lastInsertId();
+    if(queue_campaign($tenantId,$segmentId)['count']!==1) throw new RuntimeException('Targeted campaign did not queue the matching contact.');
+    $pdo->prepare("UPDATE leads SET origin_city='Campinas / RJ' WHERE id=?")->execute([$leadId]);
+    $worker=run_campaign_worker(10);
+    if($worker['skipped']!==1||$worker['sent']!==0||$worker['failed']!==0) throw new RuntimeException('Changed city was not excluded before delivery.');
+    $pdo->prepare("UPDATE leads SET origin_city='Campinas / SP' WHERE id=?")->execute([$leadId]);
+    $q->execute([$tenantId,'Provider QA Opt-out','Conteúdo QA',$audience]); $optoutId=(int)$pdo->lastInsertId();
+    if(queue_campaign($tenantId,$optoutId)['count']!==1) throw new RuntimeException('Opt-out fixture did not queue.');
+    $pdo->prepare('UPDATE leads SET unsubscribed_at=NOW() WHERE id=?')->execute([$leadId]);
+    $worker=run_campaign_worker(10);
+    if($worker['skipped']!==1||$worker['sent']!==0||$worker['failed']!==0) throw new RuntimeException('Revoked consent was not excluded before delivery.');
     echo "PASS WhatsApp template components and SMTP email delivery used local mocks only.\n";
 } finally {
     if($tenantId) { $q=$pdo->prepare('DELETE FROM tenants WHERE id=?'); $q->execute([$tenantId]); }

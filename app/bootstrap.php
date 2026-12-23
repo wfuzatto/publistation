@@ -130,6 +130,14 @@ function migrate(PDO $pdo): void {
         }
         $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (10)');
     }
+    if($version<11) {
+        $q=$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='campaigns' AND column_name='audience_spec'");
+        if(!(int)$q->fetchColumn()) {
+            try { $pdo->exec('ALTER TABLE campaigns ADD COLUMN audience_spec TEXT NULL'); }
+            catch(PDOException $e) { if((int)($e->errorInfo[1]??0)!==1060) throw $e; }
+        }
+        $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (11)');
+    }
 }
 function h(?string $v): string { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function current_user(): ?array { return $_SESSION['user'] ?? null; }
@@ -138,9 +146,9 @@ function role_label(string $role): string { return ['owner'=>'Proprietário','ma
 function role_allows_action(string $role,string $action): bool {
     if($action==='change_password') return true;
     if($role==='owner') return true;
-    $permissions=['manager'=>['save_hotel','add_city','discover_cities','generate_opportunities','discover_holidays','queue_holiday_search','verify_event','add_event','import_events','save_automation','save_lead','update_lead','unsubscribe_lead','save_booking','save_landing','save_campaign','send_campaign','save_settings','ai_copy'],
-      'marketer'=>['generate_opportunities','discover_holidays','queue_holiday_search','verify_event','add_event','import_events','save_lead','update_lead','unsubscribe_lead','save_landing','save_campaign','send_campaign','ai_copy'],
-      'sales'=>['save_lead','update_lead','unsubscribe_lead','save_booking'],'viewer'=>[]];
+    $permissions=['manager'=>['save_hotel','add_city','discover_cities','generate_opportunities','discover_holidays','queue_holiday_search','verify_event','add_event','import_events','save_automation','save_lead','update_lead','update_lead_origin','unsubscribe_lead','save_booking','save_landing','save_campaign','send_campaign','save_settings','ai_copy'],
+      'marketer'=>['generate_opportunities','discover_holidays','queue_holiday_search','verify_event','add_event','import_events','save_lead','update_lead','update_lead_origin','unsubscribe_lead','save_landing','save_campaign','send_campaign','ai_copy'],
+      'sales'=>['save_lead','update_lead','update_lead_origin','unsubscribe_lead','save_booking'],'viewer'=>[]];
     return in_array($action,$permissions[$role]??[],true);
 }
 function csrf_token(): string { return $_SESSION['csrf'] ??= bin2hex(random_bytes(32)); }

@@ -143,6 +143,18 @@ assert 'oportunidades recalculadas' in generated, 'Opportunity engine did not re
 opportunities = request('/?page=opportunities')
 assert 'QA origin ranking date' in opportunities and '1 reservas atribuídas com origem nesta cidade nos últimos 24 meses' in opportunities, 'Opportunity rationale did not use attributed booking history by origin city'
 assert 'Possível emenda na sexta-feira' in opportunities and '5 de 5 pontos de janela' in opportunities, 'Opportunity engine did not identify a potential long weekend bridge'
+target = re.search(r'<tr><td><strong>QA origin ranking date</strong>.*?<td>Campinas</td>.*?opportunity_id=(\d+)', opportunities, re.S)
+assert target, 'Radar did not offer a campaign for the selected city'
+for name, city in [('QA Target Match', 'Campinas / SP'), ('QA Target Other State', 'Campinas / RJ'), ('QA Target Unknown State', 'Campinas')]:
+    leads = request('/?page=leads')
+    request('/?page=leads', {'_csrf': csrf(leads), 'action': 'save_lead', 'name': name, 'email': name.replace(' ', '-') + '@http-smoke.test', 'origin_city': city, 'consent': '1'})
+campaign_form = request('/?page=campaigns&opportunity_id=' + target.group(1))
+assert 'Público da oportunidade' in campaign_form and 'Campinas' in campaign_form and re.search(r"name='scheduled_at' value=\"\d{4}-\d{2}-\d{2}T09:00\"", campaign_form), 'Opportunity did not prefill audience and timing'
+saved = request('/?page=campaigns', {'_csrf': csrf(campaign_form), 'action': 'save_campaign', 'name': 'QA Targeted Campaign', 'channel': 'email', 'body': 'QA offer', 'opportunity_id': target.group(1)})
+campaign = re.search(r'QA Targeted Campaign.*?name="campaign_id" value="(\d+)"', saved, re.S)
+assert campaign, 'Targeted campaign was not saved'
+target_preview = request('/?page=campaigns', {'_csrf': csrf(saved), 'action': 'send_campaign', 'campaign_id': campaign.group(1)})
+assert 'Prévia registrada para 1 contatos consentidos' in target_preview, 'Targeted campaign included the wrong city or state'
 settings = request('/?page=settings')
 configured = request('/?page=settings', {'_csrf': csrf(settings), 'action': 'save_hotel', 'hotel_name': 'QA Hotel', 'city': 'São Paulo', 'state': 'SP', 'latitude': '-23.5505', 'longitude': '-46.6333', 'radius_km': '30'})
 assert 'Dados do hotel e raio salvos' in configured, 'Hotel coordinates were not saved'
@@ -159,6 +171,9 @@ assert 'Second Owner' in second and 'QA HTTP Second Tenant' in second, 'Second t
 second_leads = request('/?page=leads')
 assert '0 contatos' in second_leads and 'optin@http-smoke.test' not in second_leads, 'Tenant data isolation failed in the web session'
 second_funnel = request('/?page=funnel')
+second_campaigns = request('/?page=campaigns')
+cross_campaign = request('/?page=campaigns', {'_csrf': csrf(second_campaigns), 'action': 'save_campaign', 'name': 'QA Cross Tenant', 'channel': 'email', 'body': 'QA', 'opportunity_id': target.group(1)})
+assert 'Oportunidade não encontrada' in cross_campaign, 'Campaign could reference another tenant opportunity'
 cross_tenant_booking = request('/?page=funnel', {'_csrf': csrf(second_funnel), 'action': 'save_booking', 'reference_code': 'QA-CROSS-TENANT', 'lead_id': booking_lead.group(1), 'amount': '1.00', 'checkin': '2027-01-05', 'checkout': '2027-01-06', 'source': 'qa'})
 assert 'Lead não pertence a este espaço' in cross_tenant_booking, 'Booking could reference a lead from another tenant'
 second_funnel = request('/?page=funnel')

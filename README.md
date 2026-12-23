@@ -8,7 +8,7 @@ Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A a
 - Hotel, coordenadas, raio configurável e descoberta local de municípios com códigos IBGE, coordenadas de referência e população do Censo 2022.
 - Radar de oportunidades com feriados nacionais consultados na BrasilAPI e calendário local de contingência, datas de interesse hoteleiro, eventos municipais e sinal explicável de possível emenda de terça ou quinta-feira.
 - Automação optativa para pesquisar feriados municipais das cidades priorizadas no raio, com limite configurável. O cron processa as pesquisas e guarda URL/trecho como candidatos pendentes de revisão. A busca individual continua disponível.
-- Antecedência de campanha calculada por categoria e distância, com score e justificativa para cada oportunidade.
+- Antecedência de campanha calculada por categoria, distância e histórico disponível, com score e justificativa para cada oportunidade. O radar abre uma campanha direcionada à cidade e à UF, com data sugerida editável.
 - CRM com cidade de origem opcional, UTMs, autorização de contato, descadastro e etapas do funil. Reservas atribuídas alimentam o sinal de cidades com histórico conhecido.
 - Landing pages públicas de captura com consentimento separado para responder ao pedido e para receber marketing, aviso de privacidade, honeypot básico e registro de visitas/conversões.
 - Campanhas de e-mail e WhatsApp. Prévia segura por padrão, fila em lotes, SMTP/mail() e ZapAPI com modelo aprovado, variáveis de template e idempotência.
@@ -42,6 +42,8 @@ Para agendamento periódico diretamente na Locaweb, configure a tarefa HTTP aute
 Ao selecionar uma landing page na campanha, o e-mail recebe um link individual protegido. No WhatsApp, use `{campaign_link}` em um parâmetro do modelo aprovado. A plataforma registra cliques, visitas e capturas e soma a receita das reservas ligadas aos leads atribuídos. Cliques podem incluir verificadores automáticos de links. Aberturas de e-mail e confirmação de entrega da Meta não são medidas nesta versão.
 
 As campanhas usam somente opt-in explícito de marketing. O consentimento para responder a um pedido não habilita campanhas. A inscrição pode ser cancelada pelo link público de preferências ou pela equipe no CRM. Para WhatsApp, configure um template aprovado com instrução clara de opt-out e registre pedidos de saída no CRM. O processamento automático de respostas `SAIR` ainda não está incluído.
+
+No Radar, use **Criar campanha para esta cidade** para preencher o público e a data sugerida. Confira o rascunho, escolha o canal e clique em **Executar** para enfileirar. Apenas leads com cidade e UF correspondentes e autorização de marketing entram nessa campanha. Cadastre a origem como `Campinas / SP` ou atualize-a no CRM. O processador confere novamente a autorização e a origem antes de enviar. Campanhas gerais continuam disponíveis pela tela de Campanhas.
 
 ## Verificação e smoke test
 

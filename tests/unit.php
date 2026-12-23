@@ -30,6 +30,8 @@ check(campaign_lead_days('municipal',0)===28&&campaign_lead_days('national',150)
 check(calibrated_lead_days('municipal',0,30)===45&&calibrated_lead_days('municipal',0,null)===28,'calibração da antecedência por histórico de reservas');
 check(score_opportunity('municipal',10,'verified',100000)>score_opportunity('municipal',220,'needs_review',null),'score favorece proximidade e fonte validada');
 check(normalized_city_key('São Paulo')===normalized_city_key('Sao Paulo'),'origens de cidade são comparadas sem diferenças de acento');
+check(campaign_origin_matches('São José dos Campos / SP',['city'=>'Sao Jose dos Campos','state'=>'SP'])&&!campaign_origin_matches('São José dos Campos / RJ',['city'=>'São José dos Campos','state'=>'SP'])&&!campaign_origin_matches('São José dos Campos',['city'=>'São José dos Campos','state'=>'SP']),'público por cidade exige UF correspondente e aceita diferenças de acento');
+check(booking_count_for_city(['bom jesus|PB'=>3,'bom jesus|RS'=>2],'Bom Jesus','PB')===3&&booking_count_for_city(['bom jesus|PB'=>3],'Bom Jesus','RS')===null,'histórico separa municípios homônimos por UF');
 check(origin_booking_points(8)===13&&origin_booking_points(null)===0,'contribuição histórica por cidade é limitada e reproduzível');
 check(weekend_window_context('2027-01-14')!==null&&weekend_opportunity_points('2027-01-14')===5&&weekend_window_context('2027-01-13')===null&&weekend_window_context('2027-01-14','hotel')===null,'feriado de terça ou quinta reconhece emenda provável sem presumir folga nem tratar gatilho como feriado');
 check(score_opportunity('national',40,'national',400000,8)>score_opportunity('national',40,'national',400000,null),'histórico de reservas por cidade prioriza mercados conhecidos');

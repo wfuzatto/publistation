@@ -65,13 +65,19 @@ function search_municipal_holidays(string $apiKey,string $city,string $state,int
 function booking_origin_counts(int $tenant): array {
     $q=db()->prepare("SELECT l.origin_city,COUNT(*) booking_count FROM bookings b JOIN leads l ON l.id=b.lead_id AND l.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.created_at>=DATE_SUB(NOW(),INTERVAL 24 MONTH) AND l.origin_city IS NOT NULL AND TRIM(l.origin_city)<>'' GROUP BY l.origin_city");
     $q->execute([$tenant]); $counts=[];
-    foreach($q->fetchAll() as $row) { $key=normalized_city_key((string)$row['origin_city']); if($key!=='') $counts[$key]=($counts[$key]??0)+(int)$row['booking_count']; }
+    foreach($q->fetchAll() as $row) { [$city,$state]=split_city_origin((string)$row['origin_city']); $key=normalized_city_key($city).($state!==null?'|'.$state:''); if($key!=='') $counts[$key]=($counts[$key]??0)+(int)$row['booking_count']; }
     return $counts;
+}
+function booking_count_for_city(array $history,string $city,string $state): ?int {
+    $key=normalized_city_key($city);
+    if($key==='') return null;
+    $specific=$key.'|'.strtoupper($state);
+    return isset($history[$specific])||isset($history[$key]) ? (int)($history[$specific]??0)+(int)($history[$key]??0) : null;
 }
 function prioritize_cities(array $cities,array $history,?int $limit): array {
     if($limit===null) return $cities;
     usort($cities,static function(array $a,array $b) use($history): int {
-        $score=static fn(array $c): int => score_opportunity('municipal',(float)$c['distance_km'],'needs_review',isset($c['population'])?(int)$c['population']:null,$history[normalized_city_key($c['name'])]??null);
+        $score=static fn(array $c): int => score_opportunity('municipal',(float)$c['distance_km'],'needs_review',isset($c['population'])?(int)$c['population']:null,booking_count_for_city($history,(string)$c['name'],(string)($c['state']??'')));
         return ($score($b)<=>$score($a)) ?: ((float)$a['distance_km']<=>(float)$b['distance_km']);
     });
     return array_slice($cities,0,max(1,min(500,$limit)));
@@ -123,6 +129,14 @@ function brazil_state_code(string $value): ?string {
     foreach($states as $code=>$name) if($ascii===mb_strtolower((string)iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$name))) return $code;
     return null;
 }
+function split_city_origin(string $origin): array {
+    $origin=trim($origin);
+    if(preg_match('/^\s*(.+?)\s*(?:\/|,|\s-\s)\s*([a-z]{2})\s*$/iu',$origin,$match)) {
+        $state=brazil_state_code($match[2]);
+        if($state!==null) return [trim($match[1]),$state];
+    }
+    return [$origin,null];
+}
 function campaign_lead_days(string $category, float $distance): int {
     $base=match($category) {'municipal'=>28,'hotel'=>45,default=>35};
     if ($distance > 250) $base += 14; elseif ($distance > 100) $base += 7;
@@ -169,7 +183,7 @@ function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null)
         if($event['category']==='municipal' && isset($event['city']) && (normalized_city_key($event['city'])!==normalized_city_key($city['name']) || strtoupper((string)$event['state'])!==strtoupper((string)$city['state']))) continue;
         $distance=(float)$city['distance_km']; if($distance>(int)$hotel['radius_km']) continue;
         $verification=$event['verification'] ?? 'national'; $days=calibrated_lead_days($event['category'],$distance,$observedMedian); $start=(new DateTimeImmutable($event['date']))->modify('-'.$days.' days');
-        $originBookings=$bookingHistory[normalized_city_key((string)$city['name'])]??null;
+        $originBookings=booking_count_for_city($bookingHistory,(string)$city['name'],(string)$city['state']);
         $weekendContext=weekend_window_context((string)$event['date'],(string)$event['category']); $weekendPoints=weekend_opportunity_points((string)$event['date'],(string)$event['category']);
         $score=score_opportunity($event['category'],$distance,$verification,isset($city['population'])?(int)$city['population']:null,$originBookings,$weekendPoints);
         $history=$observedMedian!==null?'; mediana recente entre reserva e check-in de '.$observedMedian.' dias':' ; ainda sem histórico suficiente de reservas para calibrar a antecedência';

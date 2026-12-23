@@ -93,6 +93,12 @@ O primeiro índice do PubliStation prioriza distância até o destino (até 35 p
 
 Este índice é uma triagem inicial e não estima receita incremental, margem ou disponibilidade. O piloto deve validar os pesos. Estoque, tarifa, custo de mídia, alcance e cancelamentos ainda precisam ser informados pelo hotel ou integrados antes de o índice representar uma decisão de investimento.
 
+### Da recomendação à campanha
+
+Em cada oportunidade, **Criar campanha para esta cidade** abre um rascunho com cidade, UF, ocasião e início sugerido às 09h. O operador pode alterar a data antes de salvar e precisa executar o rascunho para colocá-lo na fila. O horário segue o fuso configurado na aplicação. A campanha guarda uma cópia do público e da recomendação usada na criação.
+
+O público exige cidade e UF de origem correspondentes e autorização explícita de marketing. Informe a origem como `Campinas / SP` na captura ou atualize-a no CRM. A comparação ignora acentos e caixa. Contatos sem UF não entram na segmentação, evitando confundir municípios homônimos. O processador ignora contatos que revogaram a autorização ou mudaram de cidade após o enfileiramento. Uma campanha criada diretamente em Campanhas é geral.
+
 ## Antecedência da campanha
 
 ### Dados
