@@ -2,7 +2,7 @@
 
 ## Estado atual
 
-O projeto está em fase de planejamento estratégico. Este arquivo registra o objetivo do produto e o princípio de centralização do trabalho. Nenhum código de aplicação foi criado nesta etapa.
+O projeto está em fase de planejamento estratégico. Este repositório começou com documentação de produto. Nenhum código de aplicação foi criado nesta etapa.
 
 ## Objetivo do programa
 
@@ -22,6 +22,11 @@ Cada hotel será um tenant desde a arquitetura inicial. Usuários, contatos, cam
 - Indicadores de custo, receita e margem para avaliar campanhas.
 - Integrações progressivas com motores de reserva e sistemas de gestão hoteleira.
 
+## Documentos estratégicos
+
+- [Planejamento estratégico do PubliStation](docs/PLANEJAMENTO-ESTRATEGICO.md)
+- [Planejamento do motor de oportunidades](docs/MOTOR-DE-OPORTUNIDADES.md)
+
 ## Critérios para considerar o produto funcional
 
 1. Um hotel consegue configurar seus dados, mercados, raio, estoque e limites comerciais.
@@ -35,6 +40,6 @@ Cada hotel será um tenant desde a arquitetura inicial. Usuários, contatos, cam
 
 ## Repositório único do projeto
 
-Este repositório é a fonte de trabalho do PubliStation até a conclusão do produto. Planejamento, decisões de arquitetura, especificações, código, testes, documentação, dados de apoio, integrações, preparação de implantação e manutenção devem ser versionados aqui. Não criar uma implementação paralela fora deste repositório.
+Este repositório é a fonte central do PubliStation até o produto estar pronto e funcional. Planejamento, decisões de arquitetura, especificações, código, testes, documentação, dados de apoio, integrações, preparação de implantação e manutenção devem ser versionados aqui. Não criar uma implementação paralela fora deste repositório.
 
-A organização, convenções de contribuição, arquitetura e escolhas tecnológicas serão registradas e revisadas aqui antes de cada fase de implementação. O escopo permanece em planejamento até a autorização e o início explícito do desenvolvimento.
+A organização, convenções de contribuição, arquitetura e escolhas tecnológicas serão registradas e revisadas aqui antes de cada fase de implementação. O escopo permanece em planejamento até o início explícito do desenvolvimento.
