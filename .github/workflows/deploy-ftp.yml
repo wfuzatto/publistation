@@ -117,9 +117,6 @@ jobs:
           if missing:
               print('Missing required GitHub Actions configuration values: ' + ', '.join(missing), file=sys.stderr)
               sys.exit(1)
-          if not os.environ['APP_URL'].startswith('https://'):
-              print('APP_URL must use HTTPS.', file=sys.stderr)
-              sys.exit(1)
           if os.environ.get('APP_KEY') and len(os.environ['APP_KEY']) < 32:
               print('APP_KEY must contain at least 32 characters when supplied.', file=sys.stderr)
               sys.exit(1)
@@ -133,6 +130,17 @@ jobs:
           if os.environ.get('APP_KEY') and ('\n' in os.environ['APP_KEY'] or '\r' in os.environ['APP_KEY']):
               print('APP_KEY must be a single line.', file=sys.stderr)
               sys.exit(1)
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd() / 'bin'))
+          from ftp_deploy import normalize_app_url
+          try:
+              app_url = normalize_app_url(os.environ['APP_URL'])
+          except RuntimeError as exc:
+              print(str(exc), file=sys.stderr)
+              sys.exit(1)
+          os.environ['APP_URL'] = app_url
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as workflow_env:
+              workflow_env.write('APP_URL=' + app_url + '\n')
           print('FTP, site URL and database configuration are present.')
           PY
       - name: Generate private runtime configuration

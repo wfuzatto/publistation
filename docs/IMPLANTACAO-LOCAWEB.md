@@ -18,7 +18,7 @@ Configure a conexão FTP, a URL pública e a conexão ao banco em GitHub Actions
 - `FTP_USERNAME`
 - `FTP_PASSWORD`
 - `FTP_PATH` opcional, por exemplo `/public_html/publistation`
-- `APP_URL` ou `SITE_URL`, com HTTPS e o caminho público da aplicação
+- `APP_URL` ou `SITE_URL`, com o domínio e caminho público da aplicação
 - `APP_KEY` opcional. Se informado, deve ser uma chave estável com ao menos 32 caracteres
 - `LOCAWEB_DB_HOST` ou `DB_HOST`
 - `LOCAWEB_DB_DATABASE`, `DB_DATABASE` ou `DB_NAME`
@@ -31,7 +31,7 @@ O `FTP_PATH` deve corresponder ao caminho presente em `APP_URL`. Por exemplo, se
 
 O banco precisa existir antes do primeiro deploy. A primeira chamada HTTP aplica migrações idempotentes. O workflow executa `/?health=1` depois do upload e falha se a aplicação não conseguir acessar o banco.
 
-O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. As Actions Variables são apropriadas para endereço, URL, caminho e nomes de usuário ou banco. `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets. `APP_KEY` pode ser configurada como Secret. Se ficar vazia, o publicador gera uma chave aleatória na primeira publicação e reutiliza a chave que está no `.env` protegido da Locaweb nos deploys seguintes.
+O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. As Actions Variables são apropriadas para endereço, URL, caminho e nomes de usuário ou banco. `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets. O workflow normaliza `APP_URL` para HTTPS. `APP_KEY` pode ser configurada como Secret. Se ficar vazia, o publicador gera uma chave aleatória na primeira publicação e reutiliza a chave que está no `.env` protegido da Locaweb nos deploys seguintes.
 
 O `.env` de produção é gerado temporariamente no runner a partir da configuração do Actions, fica fora do checkout e é enviado para o diretório de destino. O repositório mantém somente `.env.example`. A chave de aplicação permanece no `.env` protegido e é preservada entre publicações. `APP_DEBUG` permanece desligado. Campanhas começam desabilitadas, a menos que `CAMPAIGN_DELIVERY_ENABLED` esteja explicitamente configurado como `1`.
 

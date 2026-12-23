@@ -11,6 +11,7 @@ import os
 import secrets
 from pathlib import Path, PurePosixPath
 from datetime import datetime, timezone
+from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_FILES = [
@@ -82,6 +83,16 @@ def deployment_path(value: str) -> str:
     if not value.startswith("/") or ".." in path.parts or value.strip("/") == "":
         raise RuntimeError("FTP_PATH must be a non-root absolute directory without '..'.")
     return "/" + "/".join(part for part in path.parts if part not in ("/", "")) + "/"
+
+
+def normalize_app_url(value: str) -> str:
+    url = value.strip()
+    if "://" not in url:
+        url = "https://" + url.lstrip("/")
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise RuntimeError("APP_URL must be a public HTTP(S) base URL without credentials, query or fragment.")
+    return urlunsplit(("https", parsed.netloc, parsed.path.rstrip("/"), "", ""))
 
 
 def ensure_remote_directory(ftp: ftplib.FTP, path: str) -> None:

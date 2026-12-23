@@ -28,5 +28,16 @@ class RuntimeKeyTests(unittest.TestCase):
             ftp_deploy.with_stable_app_key(b'APP_KEY="short"\n', None)
 
 
+class AppUrlTests(unittest.TestCase):
+    def test_normalizes_http_and_bare_host_to_https(self) -> None:
+        self.assertEqual(ftp_deploy.normalize_app_url('http://example.test/publistation/'), 'https://example.test/publistation')
+        self.assertEqual(ftp_deploy.normalize_app_url('example.test/publistation'), 'https://example.test/publistation')
+
+    def test_rejects_unsafe_url_components(self) -> None:
+        for value in ['ftp://example.test/app', 'https://user@example.test/app', 'https://example.test/app?x=1', '']:
+            with self.subTest(value=value), self.assertRaises(RuntimeError):
+                ftp_deploy.normalize_app_url(value)
+
+
 if __name__ == '__main__':
     unittest.main()
