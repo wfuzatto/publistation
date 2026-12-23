@@ -179,7 +179,10 @@ jobs:
       - name: Run deployed HTTP smoke test
         run: |
           for base in "$LOCAWEB_PREVIEW_URL" "$APP_URL"; do
-            response=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 8 --retry-delay 5 --retry-connrefused "${base%/}/?health=1")
+            if ! response=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --retry-delay 3 --retry-connrefused "${base%/}/?health=1"); then
+              python3 bin/diagnose_remote.py "$base" || true
+              exit 1
+            fi
             printf '%s' "$response" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("ok") is True and data.get("app")=="PubliStation" and data.get("schema",0)>=9, "Invalid deployed health response"'
             html=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "${base%/}/")
             [[ "$html" == *PubliStation* ]] || { echo 'The application page did not render.' >&2; exit 1; }
