@@ -20,7 +20,7 @@ try:
     })
     with build_opener(NoRedirect()).open(request, timeout=60) as response:
         data = json.load(response)
-    print('Deployment diagnostics:', json.dumps({'diagnostics': data.get('diagnostics'), 'extensions': data.get('extensions'), 'worker_location': data.get('worker_location')}, ensure_ascii=True))
+    print('Deployment diagnostics:', json.dumps({'diagnostics': data.get('diagnostics'), 'extensions': data.get('extensions'), 'worker_location': data.get('worker_location'), 'delivery_enabled': data.get('delivery_enabled')}, ensure_ascii=True))
 except Exception as exc:
     print('Deployment diagnostics unavailable:', type(exc).__name__, file=sys.stderr)
     raise SystemExit(1)

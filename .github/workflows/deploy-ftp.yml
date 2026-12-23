@@ -96,7 +96,7 @@ jobs:
       LOCAWEB_DB_DATABASE: ${{ vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME || 'publistation' }}
       LOCAWEB_DB_USERNAME: ${{ vars.LOCAWEB_DB_USERNAME || vars.DB_USERNAME || vars.DB_USER || 'publistation' }}
       LOCAWEB_DB_PASSWORD: ${{ secrets.LOCAWEB_DB_PASSWORD || secrets.DB_PASSWORD }}
-      CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || vars.CAMPAIGN_DELIVERY_ENABLED || '0' }}
+      CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || vars.CAMPAIGN_DELIVERY_ENABLED || '1' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check deployment settings
@@ -109,7 +109,7 @@ jobs:
           DB_DATABASE: ${{ vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME || 'publistation' }}
           DB_USERNAME: ${{ vars.LOCAWEB_DB_USERNAME || vars.DB_USERNAME || vars.DB_USER || 'publistation' }}
           DB_PASSWORD: ${{ secrets.LOCAWEB_DB_PASSWORD || secrets.DB_PASSWORD }}
-          CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || vars.CAMPAIGN_DELIVERY_ENABLED || '0' }}
+          CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || vars.CAMPAIGN_DELIVERY_ENABLED || '1' }}
         run: |
           python3 - <<'PY'
           import os, sys
@@ -121,7 +121,7 @@ jobs:
           if os.environ.get('APP_KEY') and len(os.environ['APP_KEY']) < 32:
               print('APP_KEY must contain at least 32 characters when supplied.', file=sys.stderr)
               sys.exit(1)
-          if os.environ.get('CAMPAIGN_DELIVERY_ENABLED', '0') not in ('0', '1'):
+          if os.environ.get('CAMPAIGN_DELIVERY_ENABLED', '1') not in ('0', '1'):
               print('CAMPAIGN_DELIVERY_ENABLED must be 0 or 1.', file=sys.stderr)
               sys.exit(1)
           for key in required:

@@ -25,7 +25,7 @@ if(isset($_GET['diagnostics'])) {
         $reason=match(true) { str_contains($message,'getaddrinfo'),str_contains($message,'unknown mysql server host'),str_contains($message,'php_network_getaddresses')=>'dns',str_contains($message,'no such file or directory')=>'socket',str_contains($message,'refused')=>'refused',str_contains($message,'timed out'),str_contains($message,'timeout')=>'timeout',default=>'other' };
         $result=['database'=>'failed','sqlstate'=>preg_match('/^[A-Z0-9]{5}$/',$state)?$state:'unknown','driver_code'=>$driver,'reason'=>$reason,'location'=>basename($e->getFile()).':'.$e->getLine()];
     } catch(Throwable $e) { $result=['database'=>'failed','error_type'=>get_class($e),'location'=>basename($e->getFile()).':'.$e->getLine()]; }
-    echo json_encode(['ok'=>true,'diagnostics'=>$result,'extensions'=>$extensions,'worker_location'=>$workerLocation]); exit;
+    echo json_encode(['ok'=>true,'diagnostics'=>$result,'extensions'=>$extensions,'worker_location'=>$workerLocation,'delivery_enabled'=>envv('CAMPAIGN_DELIVERY_ENABLED','0')==='1']); exit;
 }
 require __DIR__.'/app/opportunity.php';
 require __DIR__.'/app/campaigns.php';

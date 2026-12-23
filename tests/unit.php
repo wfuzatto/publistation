@@ -38,6 +38,7 @@ $ranked=prioritize_cities([['name'=>'Longe','distance_km'=>220,'population'=>nul
 check($ranked[0]['name']==='Perto'&&count($ranked)===1,'limite de cidades preserva a maior prioridade');
 $deliverySetting=getenv('CAMPAIGN_DELIVERY_ENABLED'); putenv('CAMPAIGN_DELIVERY_ENABLED=0');
 check(run_campaign_worker()['disabled']===true,'worker de campanhas respeita bloqueio global de envio');
+putenv('CAMPAIGN_DELIVERY_ENABLED=1'); check(campaign_delivery_enabled(),'envio habilitado reconhece configuração explícita'); putenv('CAMPAIGN_DELIVERY_ENABLED=0');
 check(worker_request_authorized(str_repeat('a',64),str_repeat('a',64),true,'POST')&&!worker_request_authorized(str_repeat('a',64),str_repeat('a',64),false,'POST')&&!worker_request_authorized('x',str_repeat('a',64),true,'POST')&&!worker_request_authorized(str_repeat('a',64),str_repeat('a',64),true,'GET'),'worker web exige HTTPS, POST e token válido');
 if($deliverySetting===false) putenv('CAMPAIGN_DELIVERY_ENABLED'); else putenv('CAMPAIGN_DELIVERY_ENABLED='.$deliverySetting);
 check(role_allows_action('sales','save_booking')&&role_allows_action('sales','unsubscribe_lead')&&!role_allows_action('sales','send_campaign'),'permissões separadas para vendas e marketing');

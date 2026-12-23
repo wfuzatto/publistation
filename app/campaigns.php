@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+function campaign_delivery_enabled(): bool { return envv('CAMPAIGN_DELIVERY_ENABLED','0')==='1'; }
+
 function tenant_mail_config(int $tenant): array {
     $get=static fn(string $key,string $fallback=''): string => secret_decrypt(setting_get($tenant,$key)) ?: $fallback;
     return ['from'=>$get('mail_from',envv('MAIL_FROM')),'from_name'=>$get('mail_from_name',envv('MAIL_FROM_NAME','PubliStation')),'host'=>$get('smtp_host',envv('SMTP_HOST')),'port'=>(int)$get('smtp_port',envv('SMTP_PORT','587')),'username'=>$get('smtp_username',envv('SMTP_USERNAME')),'password'=>$get('smtp_password',envv('SMTP_PASSWORD')),'encryption'=>$get('smtp_encryption',envv('SMTP_ENCRYPTION','tls'))];
@@ -21,7 +23,7 @@ function parse_template_components(string $raw): array {
 }
 function queue_campaign(int $tenant,int $campaignId): array {
     $pdo=db(); $q=$pdo->prepare('SELECT * FROM campaigns WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$campaignId]); $campaign=$q->fetch(); if(!$campaign) throw new RuntimeException('Campanha não encontrada.');
-    $enabled=envv('CAMPAIGN_DELIVERY_ENABLED','0')==='1';
+    $enabled=campaign_delivery_enabled();
     if($enabled && $campaign['channel']==='email' && tenant_mail_config($tenant)['from']==='') throw new RuntimeException('Configure um remetente de e-mail neste espaço ou defina MAIL_FROM.');
     if($enabled && $campaign['channel']==='whatsapp') { if(secret_decrypt(setting_get($tenant,'zapapi_token'))==='') throw new RuntimeException('Configure um token ZapAPI para este espaço.'); if(trim((string)$campaign['template_name'])==='') throw new RuntimeException('Campanhas de WhatsApp precisam de um modelo aprovado pela Meta.'); }
     $contact=$campaign['channel']==='email'?'email':'phone';
@@ -74,7 +76,7 @@ function send_campaign_delivery(array $campaign,array $lead): array {
     throw new RuntimeException('ZapAPI rejeitou o envio (HTTP '.$code.'). '.$networkError);
 }
 function run_campaign_worker(int $limit=25): array {
-    if(envv('CAMPAIGN_DELIVERY_ENABLED','0')!=='1') return ['claimed'=>0,'sent'=>0,'failed'=>0,'disabled'=>true];
+    if(!campaign_delivery_enabled()) return ['claimed'=>0,'sent'=>0,'failed'=>0,'disabled'=>true];
     $limit=max(1,min(100,$limit)); $pdo=db(); $q=$pdo->query("SELECT d.id delivery_id,d.tenant_id,d.campaign_id,d.lead_id,c.name,c.channel,c.subject,c.body,c.template_name,c.template_language,c.template_components,c.status campaign_status,l.email,l.phone,l.unsubscribe_token FROM deliveries d JOIN campaigns c ON c.id=d.campaign_id AND c.tenant_id=d.tenant_id JOIN leads l ON l.id=d.lead_id AND l.tenant_id=d.tenant_id WHERE d.status='queued' AND c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW()) AND l.marketing_consent_at IS NOT NULL AND l.unsubscribed_at IS NULL ORDER BY d.id ASC LIMIT ".$limit);
     $rows=$q->fetchAll(); $sent=0;$failed=0;
     foreach($rows as $row) {

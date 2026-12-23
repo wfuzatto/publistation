@@ -1,6 +1,6 @@
 # PubliStation
 
-Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A aplicação está sendo construída em PHP 8.1+ e MariaDB/MySQL para rodar no XAMPP e em hospedagem compartilhada da Locaweb.
+Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A aplicação utiliza PHP 8.1+ e MariaDB/MySQL para rodar no XAMPP e em hospedagem compartilhada da Locaweb.
 
 ## Funcionalidades implementadas
 
@@ -33,9 +33,9 @@ No radar, a busca municipal apenas sugere datas. A equipe deve conferir a lei mu
 
 ## Campanhas e worker
 
-`CAMPAIGN_DELIVERY_ENABLED=0` mantém as campanhas em modo de prévia. Para habilitar envios, configure SMTP ou `MAIL_FROM`, credenciais ZapAPI por tenant e modelos Meta aprovados, e só então altere o indicador do ambiente para `1`.
+`CAMPAIGN_DELIVERY_ENABLED=0` mantém as campanhas em modo de prévia. A publicação Locaweb usa `1` por padrão. Configure o remetente e SMTP ou a ZapAPI por tenant, com modelos Meta aprovados. A execução exige confirmação e considera apenas contatos com autorização de marketing.
 
-O workflow `Process PubliStation queues` chama o worker HTTPS autenticado a cada 15 minutos. Para operação local ou agendamento próprio, use `php /caminho/para/publistation/worker.php --limit=25 --municipal-limit=1`. O processador limita entregas a 100 por execução e executa uma pesquisa municipal por padrão. E-mail usa SMTP autenticado quando `SMTP_HOST` estiver configurado e `mail()` como contingência. WhatsApp usa `/v1/messages`, `Idempotency-Key` estável por lead e componentes JSON opcionais para variáveis de cabeçalho, corpo e botões. O estado `submitted` indica que a ZapAPI aceitou o job. A confirmação da Meta exige integração adicional.
+O workflow `Process PubliStation queues` está agendado para chamar o worker HTTPS autenticado a cada 15 minutos. Na Locaweb também há uma tarefa CLI diária às 02:01 no fuso do servidor. Consulte o plano de implantação para verificar a execução dos agendamentos. Para operação local ou agendamento próprio, use `php /caminho/para/publistation/worker.php --limit=25 --municipal-limit=1`. O processador limita entregas a 100 por execução e executa uma pesquisa municipal por padrão. E-mail usa SMTP autenticado quando `SMTP_HOST` estiver configurado e `mail()` como contingência. WhatsApp usa `/v1/messages`, `Idempotency-Key` estável por lead e componentes JSON opcionais para variáveis de cabeçalho, corpo e botões. O estado `submitted` indica que a ZapAPI aceitou o job. A confirmação da Meta exige integração adicional.
 
 As campanhas usam somente opt-in explícito de marketing. O consentimento para responder a um pedido não habilita campanhas. A inscrição pode ser cancelada pelo link público de preferências ou pela equipe no CRM. Para WhatsApp, configure um template aprovado com instrução clara de opt-out e registre pedidos de saída no CRM. O processamento automático de respostas `SAIR` ainda não está incluído.
 

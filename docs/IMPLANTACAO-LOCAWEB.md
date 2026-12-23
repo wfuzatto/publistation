@@ -26,7 +26,7 @@ Configure a conexão FTP, a URL pública e a conexão ao banco em GitHub Actions
 - `LOCAWEB_DB_USERNAME`, `DB_USERNAME` ou `DB_USER`
 - `LOCAWEB_DB_PASSWORD` ou `DB_PASSWORD`
 - `LOCAWEB_DB_PORT` ou `DB_PORT` opcional, padrão 3306
-- `CAMPAIGN_DELIVERY_ENABLED` opcional, padrão 0
+- `CAMPAIGN_DELIVERY_ENABLED` opcional, padrão 1 na publicação. Use 0 para manter somente prévias.
 
 O publicador verifica o diretório configurado, a pasta inicial do login FTP e seu subdiretório `public_html`. Para cada candidato, cria um arquivo temporário sem dados sensíveis e confirma sua leitura pelo endereço SSL compartilhado. O arquivo é removido após a consulta. A publicação para se nenhum diretório corresponder ao endereço. Uma pasta informada ao executar o workflow manualmente é verificada sem alternativas.
 
@@ -40,7 +40,7 @@ Em falhas de rede do host configurado, a publicação tenta o servidor MySQL inf
 
 O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. Para endereço, usuário e nome do banco, usa Actions Variables ou os valores deste projeto informados no painel da Locaweb. Os Secrets antigos desses três campos não substituem os valores públicos. `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets. `APP_KEY` pode ser configurada como Secret. Se ficar vazia, o publicador gera uma chave aleatória na primeira publicação e reutiliza a chave da configuração protegida da Locaweb nos deploys seguintes.
 
-A configuração de produção é gerada temporariamente no runner fora do checkout e convertida em PHP protegido antes do envio. O repositório mantém somente `.env.example`. A chave de aplicação permanece na configuração protegida e é preservada entre publicações. Um `.env` legado é removido após a migração bem-sucedida. `APP_DEBUG` permanece desligado. Campanhas começam desabilitadas, a menos que `CAMPAIGN_DELIVERY_ENABLED` esteja explicitamente configurado como `1`.
+A configuração de produção é gerada temporariamente no runner fora do checkout e convertida em PHP protegido antes do envio. O repositório mantém somente `.env.example`. A chave de aplicação permanece na configuração protegida e é preservada entre publicações. Um `.env` legado é removido após a migração bem-sucedida. `APP_DEBUG` permanece desligado. A publicação habilita a fila de campanhas por padrão. O envio exige confirmação na interface, contatos com consentimento e configuração do provedor. Defina `CAMPAIGN_DELIVERY_ENABLED=0` para usar apenas prévias.
 
 ## Segurança do transporte
 
@@ -50,12 +50,12 @@ Por solicitação do projeto, a conexão usa FTP simples e não negocia FTPS. Es
 
 Mantenha envios desligados até configurar e testar o SMTP de cada hotel e o token ZapAPI. A plataforma requer consentimento válido, respeita descadastro e usa modelos aprovados no WhatsApp. `submitted` indica que a ZapAPI aceitou um trabalho assíncrono, sem representar confirmação de entrega da Meta.
 
-O workflow `Process PubliStation queues` invoca `cron.php` por HTTPS autenticado a cada 15 minutos. O agendamento do GitHub pode sofrer atrasos. O token é derivado da senha FTP durante o deploy e a execução do workflow. Após rotacionar a senha, publique novamente antes de retomar o processamento. A rota rejeita requisições sem HTTPS, POST e token válido.
+O workflow `Process PubliStation queues` está agendado para invocar `cron.php` por HTTPS autenticado a cada 15 minutos. A criação de execuções agendadas ainda precisa ser confirmada no GitHub Actions. O agendamento do GitHub pode sofrer atrasos. O token é derivado da senha FTP durante o deploy e a execução do workflow. Após rotacionar a senha, publique novamente antes de retomar o processamento. A rota rejeita requisições sem HTTPS, POST e token válido.
 
-Como alternativa, configure o cron CLI da hospedagem para chamar o worker. A [documentação da Locaweb](https://www.locaweb.com.br/ajuda/wiki/como-usar-o-agendador-de-tarefas-hospedagem-de-sites/) informa restrição de horários para comandos cron em máquinas compartilhadas. Confira as opções do plano.
+Na hospedagem deste projeto foi cadastrada uma tarefa CLI diária às 02:01 no horário do servidor. O caminho foi verificado pelo diagnóstico autenticado. A primeira execução automática ainda precisa ser confirmada pelo horário de conclusão exibido no radar. Em outras instalações, configure o cron CLI da hospedagem para chamar o worker. A [documentação da Locaweb](https://www.locaweb.com.br/ajuda/wiki/como-usar-o-agendador-de-tarefas-hospedagem-de-sites/) informa restrição de horários para comandos cron em máquinas compartilhadas. Confira as opções do plano.
 
 ```text
-php /CAMINHO/VERIFICADO/worker.php --limit=25 --municipal-limit=1
+php /home/<LOGIN_FTP>/public_html/worker.php --limit=25 --municipal-limit=1 --automation-limit=1
 ```
 
 O worker processa no máximo 100 entregas por execução, com 25 como padrão, e uma pesquisa municipal por ciclo. Pesquisas municipais usam cota da Brave Search API. Configure uma chave válida antes de enfileirar cidades. O arquivo `worker.php` aceita apenas CLI. A rota HTTPS autenticada usa o mesmo bloqueio de execução simultânea. A tela do radar mostra a última conclusão do processador.
