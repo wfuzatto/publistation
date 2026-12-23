@@ -9,11 +9,14 @@ from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 base = os.environ.get('PUBLISTATION_BASE_URL', 'http://127.0.0.1:8080').rstrip('/')
 opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+last_response = {}
 
 def request(path: str, fields: dict[str, str] | None = None) -> str:
+    global last_response
     data = urlencode(fields).encode() if fields is not None else None
     req = Request(base + path, data=data, headers={'Content-Type': 'application/x-www-form-urlencoded'} if data else {})
     with opener.open(req, timeout=10) as response:
+        last_response = {'url': response.geturl(), 'status': response.status, 'location': response.headers.get('Location')}
         raw = response.read()
         try:
             body = raw.decode('utf-8')
@@ -53,10 +56,10 @@ assert 'Vamos planejar sua estadia?' in public, 'Public landing route did not re
 privacy = request('/?privacy=' + tenant_slug)
 assert 'pedido enviado' in privacy and 'opcional' in privacy, 'Public privacy notice is missing the separate purposes'
 confirmed = request('/?' + query, {'_csrf': csrf(public), 'name': 'QA HTTP Request Only', 'email': 'request@http-smoke.test', 'phone': '', 'consent': '1', 'website': ''})
-assert 'Contato recebido' in confirmed, 'Public lead capture did not confirm: '+repr(confirmed[:1600])
+assert 'Contato recebido' in confirmed, 'Public lead capture did not confirm: '+repr(last_response)+' '+repr(confirmed[:1600])
 public = request('/?' + query)
 confirmed = request('/?' + query, {'_csrf': csrf(public), 'name': 'QA HTTP Campaign Opt-in', 'email': 'optin@http-smoke.test', 'phone': '', 'consent': '1', 'marketing_consent': '1', 'website': ''})
-assert 'Contato recebido' in confirmed, 'Marketing opt-in lead capture did not confirm: '+repr(confirmed[:1600])
+assert 'Contato recebido' in confirmed, 'Marketing opt-in lead capture did not confirm: '+repr(last_response)+' '+repr(confirmed[:1600])
 campaign_form = request('/?page=campaigns')
 request('/?page=campaigns', {'_csrf': csrf(campaign_form), 'action': 'save_campaign', 'name': 'HTTP smoke preview', 'channel': 'email', 'subject': 'Smoke', 'body': 'Test preview', 'template_name': '', 'template_language': 'pt_BR', 'scheduled_at': ''})
 campaigns = request('/?page=campaigns')
