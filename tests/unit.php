@@ -5,8 +5,10 @@ require dirname(__DIR__).'/app/opportunity.php';
 require dirname(__DIR__).'/app/campaigns.php';
 $tests=0;
 function check(bool $condition,string $name): void { global $tests; $tests++; if(!$condition) throw new RuntimeException('FAIL '.$name); echo 'PASS '.$name.PHP_EOL; }
+$originalTimezone=date_default_timezone_get(); date_default_timezone_set('UTC');
 check(computus_easter(2024)->format('Y-m-d')==='2024-03-31','cálculo da Páscoa 2024');
 check(computus_easter(2025)->format('Y-m-d')==='2025-04-20','cálculo da Páscoa 2025');
+date_default_timezone_set($originalTimezone);
 $dates=array_column(annual_events(2026),'name');
 check(in_array('Carnaval',$dates,true)&&in_array('Corpus Christi',$dates,true),'feriados móveis presentes no calendário');
 check(in_array('Dia dos Namorados',$dates,true)&&in_array('Férias de julho',$dates,true),'gatilhos hoteleiros presentes no calendário');

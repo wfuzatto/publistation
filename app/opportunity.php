@@ -2,8 +2,8 @@
 declare(strict_types=1);
 
 function computus_easter(int $year): DateTimeImmutable {
-    $g = easter_date($year);
-    return (new DateTimeImmutable('@'.$g))->setTimezone(new DateTimeZone('America/Sao_Paulo'))->setTime(0,0);
+    $date=new DateTimeImmutable(sprintf('%04d-03-21',$year),new DateTimeZone('America/Sao_Paulo'));
+    return $date->modify('+'.easter_days($year).' days')->setTime(0,0);
 }
 function date_at(int $year, int $month, int $day): DateTimeImmutable { return new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day)); }
 function nth_weekday(int $year, int $month, int $weekday, int $nth): DateTimeImmutable {
