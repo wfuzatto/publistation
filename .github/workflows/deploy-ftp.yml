@@ -192,3 +192,6 @@ jobs:
             [[ "$status" == 403 || "$status" == 404 ]] || { echo 'The runtime configuration is not protected.' >&2; exit 1; }
           done
           echo 'Deployed application health check passed.'
+      - name: Verify authenticated worker with delivery disabled
+        if: env.CAMPAIGN_DELIVERY_ENABLED == '0'
+        run: WORKER_URL="$LOCAWEB_PREVIEW_URL" python3 bin/run_remote_worker.py
