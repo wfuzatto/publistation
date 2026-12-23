@@ -36,6 +36,8 @@ Enquanto o DNS ou o certificado do domínio definitivo não estiver disponível,
 
 O banco precisa existir antes do primeiro deploy. A primeira chamada HTTP aplica migrações idempotentes. O workflow executa `/?health=1` depois do upload e falha se a aplicação não conseguir acessar o banco.
 
+Em falhas de rede do host configurado, a publicação tenta o servidor MySQL informado para esta hospedagem, `publistation.mysql.dbaas.com.br:3306`, com as mesmas credenciais. `DB_FALLBACK_HOST` e `DB_FALLBACK_PORT` permitem configurar essa alternativa em outras instalações. O diagnóstico autenticado informa somente códigos e categorias de erro.
+
 O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. As Actions Variables são apropriadas para endereço, URL, caminho e nomes de usuário ou banco. `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets. `APP_KEY` pode ser configurada como Secret. Se ficar vazia, o publicador gera uma chave aleatória na primeira publicação e reutiliza a chave da configuração protegida da Locaweb nos deploys seguintes.
 
 A configuração de produção é gerada temporariamente no runner fora do checkout e convertida em PHP protegido antes do envio. O repositório mantém somente `.env.example`. A chave de aplicação permanece na configuração protegida e é preservada entre publicações. Um `.env` legado é removido após a migração bem-sucedida. `APP_DEBUG` permanece desligado. Campanhas começam desabilitadas, a menos que `CAMPAIGN_DELIVERY_ENABLED` esteja explicitamente configurado como `1`.

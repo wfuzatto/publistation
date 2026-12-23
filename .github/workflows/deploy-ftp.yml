@@ -162,6 +162,8 @@ jobs:
               'APP_TIMEZONE': 'America/Sao_Paulo',
               'APP_DEBUG': '0',
               'DB_HOST': os.environ['LOCAWEB_DB_HOST'],
+              'DB_FALLBACK_HOST': 'publistation.mysql.dbaas.com.br',
+              'DB_FALLBACK_PORT': '3306',
               'DB_PORT': os.environ['LOCAWEB_DB_PORT'],
               'DB_DATABASE': os.environ['LOCAWEB_DB_DATABASE'],
               'DB_USERNAME': os.environ['LOCAWEB_DB_USERNAME'],

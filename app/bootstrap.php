@@ -30,8 +30,16 @@ function field(string $label,string $name,string $value='',string $type='text',s
 function db(): PDO {
     static $pdo;
     if ($pdo instanceof PDO) return $pdo;
-    $dsn = 'mysql:host=' . envv('DB_HOST', '127.0.0.1') . ';port=' . envv('DB_PORT', '3306') . ';dbname=' . envv('DB_DATABASE', 'publistation') . ';charset=utf8mb4';
-    $pdo = new PDO($dsn, envv('DB_USERNAME', 'root'), envv('DB_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
+    $host=envv('DB_HOST','127.0.0.1'); $fallback=envv('DB_FALLBACK_HOST');
+    $connect=static function(string $server,string $port): PDO {
+        $dsn='mysql:host='.$server.';port='.$port.';dbname='.envv('DB_DATABASE','publistation').';charset=utf8mb4';
+        return new PDO($dsn,envv('DB_USERNAME','root'),envv('DB_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_TIMEOUT=>5]);
+    };
+    try { $pdo=$connect($host,envv('DB_PORT','3306')); }
+    catch(PDOException $e) {
+        if($fallback==='' || ($fallback===$host && envv('DB_FALLBACK_PORT','3306')===envv('DB_PORT','3306')) || !in_array((int)($e->errorInfo[1]??0),[2002,2003],true)) throw $e;
+        $pdo=$connect($fallback,envv('DB_FALLBACK_PORT','3306'));
+    }
     migrate($pdo);
     return $pdo;
 }
