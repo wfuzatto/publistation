@@ -33,6 +33,8 @@ def csrf(body: str) -> str:
 
 health = json.loads(request('/?health=1'))
 assert health.get('ok') is True, 'Health endpoint failed'
+probe = json.loads(request('/tests/request_probe.php?landing=probe/route', {'landing': 'post/route'}))
+assert probe.get('method') == 'POST' and probe.get('get', {}).get('landing') == 'probe/route' and probe.get('post', {}).get('landing') == 'post/route', 'PHP built-in server did not preserve query and POST variables'
 setup = request('/?page=setup')
 assert 'Prepare seu espaço' in setup, 'Fresh-install setup page missing'
 body = request('/', {'_csrf': csrf(setup), 'action': 'setup', 'tenant_name': 'QA HTTP Smoke Tenant', 'hotel_name': 'QA HTTP Smoke Hotel', 'city': 'São Paulo', 'state': 'SP', 'name': 'QA Owner', 'email': 'owner@http-smoke.test', 'password': 'SmokeTest-Only-2026!'})
@@ -56,7 +58,8 @@ assert 'Vamos planejar sua estadia?' in public, 'Public landing route did not re
 privacy = request('/?privacy=' + tenant_slug)
 assert 'pedido enviado' in privacy and 'opcional' in privacy, 'Public privacy notice is missing the separate purposes'
 confirmed = request('/?' + query, {'_csrf': csrf(public), 'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke', 'name': 'QA HTTP Request Only', 'email': 'request@http-smoke.test', 'phone': '', 'consent': '1', 'website': ''})
-assert 'Contato recebido' in confirmed, 'Public lead capture did not confirm: '+repr(last_response)+' '+repr(confirmed[:1600])
+capture_error = re.search(r'<div class="alert error">(.*?)</div>', confirmed, re.S)
+assert 'Contato recebido' in confirmed, 'Public lead capture did not confirm: '+repr(last_response)+' error='+repr(html.unescape(capture_error.group(1)) if capture_error else None)
 public = request('/?' + query)
 confirmed = request('/?' + query, {'_csrf': csrf(public), 'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke', 'name': 'QA HTTP Campaign Opt-in', 'email': 'optin@http-smoke.test', 'phone': '', 'consent': '1', 'marketing_consent': '1', 'website': ''})
 assert 'Contato recebido' in confirmed, 'Marketing opt-in lead capture did not confirm: '+repr(last_response)+' '+repr(confirmed[:1600])
