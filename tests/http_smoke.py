@@ -56,12 +56,13 @@ query = 'landing=' + tenant_slug + '/http-smoke&' + urlencode({'utm_source': 'qa
 public = request('/?' + query)
 assert 'Vamos planejar sua estadia?' in public, 'Public landing route did not render: '+repr(public[:1200])
 privacy = request('/?privacy=' + tenant_slug)
-assert 'pedido enviado' in privacy and 'opcional' in privacy, 'Public privacy notice is missing the separate purposes'
-confirmed = request('/?' + query, {'_csrf': csrf(public), 'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke', 'name': 'QA HTTP Request Only', 'email': 'request@http-smoke.test', 'phone': '', 'consent': '1', 'website': ''})
+assert 'pedido enviado' in privacy and 'opcional' in privacy and 'cidade de origem' in privacy, 'Public privacy notice is missing the separate purposes or origin-city field'
+assert 'name="origin_city"' in public, 'Landing page did not request optional origin city'
+confirmed = request('/?' + query, {'_csrf': csrf(public), 'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke', 'name': 'QA HTTP Request Only', 'email': 'request@http-smoke.test', 'phone': '', 'origin_city': 'Santos', 'consent': '1', 'website': ''})
 capture_error = re.search(r'<div class="alert error">(.*?)</div>', confirmed, re.S)
 assert 'Contato recebido' in confirmed, 'Public lead capture did not confirm: '+repr(last_response)+' error='+repr(html.unescape(capture_error.group(1)) if capture_error else None)
 public = request('/?' + query)
-confirmed = request('/?' + query, {'_csrf': csrf(public), 'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke', 'name': 'QA HTTP Campaign Opt-in', 'email': 'optin@http-smoke.test', 'phone': '', 'consent': '1', 'marketing_consent': '1', 'website': ''})
+confirmed = request('/?' + query, {'_csrf': csrf(public), 'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke', 'name': 'QA HTTP Campaign Opt-in', 'email': 'optin@http-smoke.test', 'phone': '', 'origin_city': 'Campinas', 'consent': '1', 'marketing_consent': '1', 'website': ''})
 assert 'Contato recebido' in confirmed, 'Marketing opt-in lead capture did not confirm: '+repr(last_response)+' '+repr(confirmed[:1600])
 campaign_form = request('/?page=campaigns')
 request('/?page=campaigns', {'_csrf': csrf(campaign_form), 'action': 'save_campaign', 'name': 'HTTP smoke preview', 'channel': 'email', 'subject': 'Smoke', 'body': 'Test preview', 'template_name': '', 'template_language': 'pt_BR', 'scheduled_at': ''})
@@ -71,6 +72,7 @@ assert campaign_id, 'Created campaign was not listed'
 preview = request('/?page=campaigns', {'_csrf': csrf(campaigns), 'action': 'send_campaign', 'campaign_id': campaign_id.group(1)})
 assert 'Prévia registrada para 1 contatos consentidos' in preview, 'Campaign preview did not filter on explicit marketing consent'
 leads = request('/?page=leads')
+assert 'Campinas' in leads, 'CRM did not show the landing lead origin city'
 manual = request('/?page=leads', {'_csrf': csrf(leads), 'action': 'save_lead', 'name': 'QA Manual Without Opt-in', 'email': 'manual-no-optin@http-smoke.test', 'phone': '', 'origin_city': 'Santos', 'notes': 'Consentimento ausente deve permanecer desligado'})
 assert 'Lead cadastrado' in manual and 'QA Manual Without Opt-in' in manual and 'Sem opt-in de marketing' in manual, 'Manual lead without marketing opt-in did not save safely'
 leads = request('/?page=leads')
@@ -78,7 +80,27 @@ lead_id = re.search(r'name="action" value="unsubscribe_lead".*?name="lead_id" va
 assert lead_id, 'CRM did not offer marketing opt-out'
 revoked = request('/?page=leads', {'_csrf': csrf(leads), 'action': 'unsubscribe_lead', 'lead_id': lead_id.group(1)})
 assert 'Contato removido das próximas campanhas' in revoked, 'CRM did not revoke marketing consent'
+funnel = request('/?page=funnel')
+booking_lead = re.search(r'<option value="(\d+)">QA HTTP Campaign Opt-in · optin@http-smoke\.test</option>', funnel)
+assert booking_lead, 'Funnel did not offer the captured lead for booking attribution'
+invalid_booking = request('/?page=funnel', {'_csrf': csrf(funnel), 'action': 'save_booking', 'reference_code': 'QA-BOOKING-INVALID', 'lead_id': booking_lead.group(1), 'amount': '1234.50', 'checkin': '2027-01-08', 'checkout': '2027-01-07', 'source': 'landing/smoke'})
+assert 'O check-out deve ser posterior ao check-in' in invalid_booking, 'Invalid booking dates were not rejected'
+funnel = request('/?page=funnel')
+booking = request('/?page=funnel', {'_csrf': csrf(funnel), 'action': 'save_booking', 'reference_code': 'QA-BOOKING-0001', 'lead_id': booking_lead.group(1), 'amount': '1234.50', 'checkin': '2027-01-05', 'checkout': '2027-01-07', 'source': 'landing/smoke'})
+assert 'Reserva registrada para atribuição' in booking and 'QA-BOOKING-0001' in booking, 'Booking attribution did not persist'
 dashboard = request('/?page=dashboard')
+assert 'R$ 1.234,50' in dashboard, 'Attributed booking revenue was not reflected on the dashboard'
+settings = request('/?page=settings')
+city_saved = request('/?page=settings', {'_csrf': csrf(settings), 'action': 'add_city', 'city': 'Campinas', 'state': 'SP', 'distance_km': '95', 'population': '1139000', 'latitude': '', 'longitude': ''})
+assert 'Cidade adicionada à área de prospecção' in city_saved, 'Origin city was not added to opportunity search'
+opportunities = request('/?page=opportunities')
+event_saved = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'action': 'add_event', 'event_date': '2027-01-14', 'city_name': 'Campinas', 'state': 'SP', 'event_name': 'QA origin ranking date', 'category': 'national', 'source_url': ''})
+assert 'Evento salvo' in event_saved, 'Opportunity event could not be saved'
+opportunities = request('/?page=opportunities')
+generated = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'action': 'generate_opportunities'})
+assert 'oportunidades recalculadas' in generated, 'Opportunity engine did not recalculate city priorities'
+opportunities = request('/?page=opportunities')
+assert 'QA origin ranking date' in opportunities and '1 reservas atribuídas com origem nesta cidade nos últimos 24 meses' in opportunities, 'Opportunity rationale did not use attributed booking history by origin city'
 request('/', {'_csrf': csrf(dashboard), 'action': 'logout'})
 registration = request('/?page=register')
 assert 'Prepare seu espaço' in registration, 'Multi-tenant signup page missing'
@@ -86,4 +108,9 @@ second = request('/', {'_csrf': csrf(registration), 'action': 'register_tenant',
 assert 'Second Owner' in second and 'QA HTTP Second Tenant' in second, 'Second tenant registration failed'
 second_leads = request('/?page=leads')
 assert '0 contatos' in second_leads and 'optin@http-smoke.test' not in second_leads, 'Tenant data isolation failed in the web session'
-print('PASS health, tenant signup and isolation, authenticated pages, municipal worker queue, privacy notice, separate opt-ins, landing capture, campaign preview and CRM revocation')
+second_funnel = request('/?page=funnel')
+cross_tenant_booking = request('/?page=funnel', {'_csrf': csrf(second_funnel), 'action': 'save_booking', 'reference_code': 'QA-CROSS-TENANT', 'lead_id': booking_lead.group(1), 'amount': '1.00', 'checkin': '2027-01-05', 'checkout': '2027-01-06', 'source': 'qa'})
+assert 'Lead não pertence a este espaço' in cross_tenant_booking, 'Booking could reference a lead from another tenant'
+second_funnel = request('/?page=funnel')
+assert 'Sem reservas registradas' in second_funnel and 'QA-BOOKING-0001' not in second_funnel, 'Booking from another tenant leaked into the second funnel'
+print('PASS health, tenant signup and isolation, authenticated pages, municipal worker queue, privacy notice, origin-city capture, separate opt-ins, campaign preview, CRM revocation, booking validation, revenue attribution, origin-city opportunity ranking and cross-tenant booking rejection')

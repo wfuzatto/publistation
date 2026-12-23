@@ -27,6 +27,12 @@ function national_calendar_events(int $year, string $state=''): array {
     foreach($data as $row) { $date=(string)($row['date']??''); $name=trim((string)($row['name']??'')); $type=(string)($row['type']??'national'); if(preg_match('/^\d{4}-\d{2}-\d{2}$/',$date)&&$name!=='') $mapped[$date.'|'.$name]=['date'=>$date,'name'=>$name,'category'=>'national','source'=>'brasilapi','scope'=>$type==='regional'?'state':'national','state'=>strtoupper($state)]; }
     return $cache[$key]=array_values($mapped);
 }
+function holiday_candidate_dates(string $text,int $year): array {
+    $months=['janeiro'=>1,'fevereiro'=>2,'março'=>3,'marco'=>3,'abril'=>4,'maio'=>5,'junho'=>6,'julho'=>7,'agosto'=>8,'setembro'=>9,'outubro'=>10,'novembro'=>11,'dezembro'=>12]; $dates=[];
+    if(preg_match_all('/\b(\d{1,2})\s+de\s+(janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+(\d{4}))?\b/u',$text,$matches,PREG_SET_ORDER)) foreach($matches as $m) { $y=(int)($m[3]??$year); $month=$months[$m[2]]; $day=(int)$m[1]; if($y===$year&&checkdate($month,$day,$year)) $dates[]=sprintf('%04d-%02d-%02d',$year,$month,$day); }
+    if(preg_match_all('/\b(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{4}))?\b/',$text,$matches,PREG_SET_ORDER)) foreach($matches as $m) { $y=(int)($m[3]??$year); $day=(int)$m[1]; $month=(int)$m[2]; if($y===$year&&checkdate($month,$day,$year)) $dates[]=sprintf('%04d-%02d-%02d',$year,$month,$day); }
+    return array_values(array_unique($dates));
+}
 function search_municipal_holidays(string $apiKey,string $city,string $state,int $year): array {
     if($apiKey===''||!function_exists('curl_init')) throw new RuntimeException('Configure a chave da Brave Search API e habilite cURL para pesquisar feriados municipais.');
     $query='feriados municipais '.$city.' '.$state.' '.$year.' prefeitura lei municipal calendário oficial';
@@ -34,13 +40,11 @@ function search_municipal_holidays(string $apiKey,string $city,string $state,int
     $ch=curl_init($url); curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>12,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_HTTPHEADER=>['Accept: application/json','X-Subscription-Token: '.$apiKey,'User-Agent: PubliStation/1.0']]); $body=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); $error=curl_error($ch); curl_close($ch);
     if($code!==200 || !$body) throw new RuntimeException('A pesquisa municipal falhou. HTTP '.$code.' '.$error);
     $payload=json_decode($body,true); $results=$payload['web']['results']??[]; if(!is_array($results)) return [];
-    $months=['janeiro'=>1,'fevereiro'=>2,'março'=>3,'marco'=>3,'abril'=>4,'maio'=>5,'junho'=>6,'julho'=>7,'agosto'=>8,'setembro'=>9,'outubro'=>10,'novembro'=>11,'dezembro'=>12]; $candidates=[];
+    $candidates=[];
     foreach($results as $result) {
         $title=trim((string)($result['title']??'')); $url=(string)($result['url']??''); $snippet=trim(strip_tags((string)($result['description']??'').' '.implode(' ',(array)($result['extra_snippets']??[])))); $text=mb_strtolower($title.' '.$snippet);
         if($title==='' || !filter_var($url,FILTER_VALIDATE_URL) || !preg_match('/^https?:\/\//i',$url) || !preg_match('/feriad|anivers.rio|emancipa|padroeir|calend.rio municipal/u',$text)) continue;
-        $dates=[];
-        if(preg_match_all('/\b(\d{1,2})\s+de\s+(janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+(\d{4}))?\b/u',$text,$matches,PREG_SET_ORDER)) foreach($matches as $m) { $y=(int)($m[3]??$year); if($y===$year) $dates[]=sprintf('%04d-%02d-%02d',$year,$months[$m[2]],(int)$m[1]); }
-        if(preg_match_all('/\b(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{4}))?\b/',$text,$matches,PREG_SET_ORDER)) foreach($matches as $m) { $y=(int)($m[3]??$year); if($y===$year && checkdate((int)$m[2],(int)$m[1],$year)) $dates[]=sprintf('%04d-%02d-%02d',$year,(int)$m[2],(int)$m[1]); }
+        $dates=holiday_candidate_dates($text,$year);
         foreach(array_unique($dates) as $date) { $eventName=$title; if(mb_strlen($snippet)>260) $snippet=mb_substr($snippet,0,260); $candidates[$date.'|'.$url]=['date'=>$date,'name'=>mb_substr($eventName,0,180),'url'=>mb_substr($url,0,500),'snippet'=>$snippet]; }
     }
     return array_values($candidates);
@@ -74,6 +78,11 @@ function run_municipal_search_worker(int $limit=1): array {
 function distance_km(float $lat1,float $lon1,float $lat2,float $lon2): float {
     $r=6371; $dLat=deg2rad($lat2-$lat1); $dLon=deg2rad($lon2-$lon1); $a=sin($dLat/2)**2+cos(deg2rad($lat1))*cos(deg2rad($lat2))*sin($dLon/2)**2; return 2*$r*asin(min(1,sqrt($a)));
 }
+function normalized_city_key(string $city): string {
+    $lower=mb_strtolower(trim($city),'UTF-8');
+    $ascii=strtr($lower,['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','ä'=>'a','é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','í'=>'i','ì'=>'i','î'=>'i','ï'=>'i','ó'=>'o','ò'=>'o','ô'=>'o','õ'=>'o','ö'=>'o','ú'=>'u','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n','ý'=>'y']);
+    return trim(preg_replace('/[^a-z0-9]+/',' ',$ascii));
+}
 function brazil_state_code(string $value): ?string {
     $states=['AC'=>'Acre','AL'=>'Alagoas','AP'=>'Amapá','AM'=>'Amazonas','BA'=>'Bahia','CE'=>'Ceará','DF'=>'Distrito Federal','ES'=>'Espírito Santo','GO'=>'Goiás','MA'=>'Maranhão','MT'=>'Mato Grosso','MS'=>'Mato Grosso do Sul','MG'=>'Minas Gerais','PA'=>'Pará','PB'=>'Paraíba','PR'=>'Paraná','PE'=>'Pernambuco','PI'=>'Piauí','RJ'=>'Rio de Janeiro','RN'=>'Rio Grande do Norte','RS'=>'Rio Grande do Sul','RO'=>'Rondônia','RR'=>'Roraima','SC'=>'Santa Catarina','SP'=>'São Paulo','SE'=>'Sergipe','TO'=>'Tocantins'];
     $normalized=mb_strtoupper(trim($value));
@@ -91,21 +100,27 @@ function calibrated_lead_days(string $category,float $distance,?int $observedMed
     $baseline=campaign_lead_days($category,$distance); if($observedMedian===null||$observedMedian<1) return $baseline;
     return min(120,max($baseline,(int)ceil($observedMedian*1.25+7)));
 }
+function origin_booking_points(?int $bookings): int {
+    return $bookings!==null?min(15,(int)round(log(1+max(0,$bookings))*6)):0;
+}
 function observed_booking_median(int $tenant): ?int {
     $q=db()->prepare('SELECT DATEDIFF(checkin,DATE(created_at)) AS lead_days FROM bookings WHERE tenant_id=? AND checkin IS NOT NULL AND checkin>DATE(created_at) AND created_at>=DATE_SUB(NOW(),INTERVAL 24 MONTH) ORDER BY lead_days'); $q->execute([$tenant]); $values=array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN));
     if(count($values)<3) return null; $middle=(int)floor(count($values)/2); return count($values)%2?$values[$middle]:(int)round(($values[$middle-1]+$values[$middle])/2);
 }
-function score_opportunity(string $category, float $distance, string $verification, ?int $population): int {
-    $distanceScore=max(0,(int)round(45*(1-$distance/250)));
+function score_opportunity(string $category, float $distance, string $verification, ?int $population, ?int $originBookings=null): int {
+    $distanceScore=max(0,(int)round(35*(1-$distance/250)));
     $eventScore=match($category) {'municipal'=>25,'hotel'=>28,default=>22};
     $confidence=$verification==='verified'?20:($verification==='national'?20:8);
-    $market=$population ? min(7,(int)round(log10(max(1,$population))*1.2)) : 3;
-    return min(100,$distanceScore+$eventScore+$confidence+$market);
+    $market=$population ? min(5,(int)round(log10(max(1,$population)))) : 2;
+    $history=origin_booking_points($originBookings);
+    return min(100,$distanceScore+$eventScore+$confidence+$market+$history);
 }
 function generate_opportunities(int $tenant, int $hotelId): int {
     $pdo=db(); $q=$pdo->prepare('SELECT * FROM hotels WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$hotelId]); $hotel=$q->fetch(); if(!$hotel) return 0;
     $cities=$pdo->prepare('SELECT * FROM cities WHERE tenant_id=? AND hotel_id=? ORDER BY distance_km'); $cities->execute([$tenant,$hotelId]); $cityRows=$cities->fetchAll();
     if(!$cityRows) $cityRows=[['name'=>$hotel['city'],'state'=>$hotel['state'],'distance_km'=>0,'population'=>null]];
+    $bookingHistory=[]; $historyQuery=$pdo->prepare('SELECT l.origin_city,COUNT(*) booking_count FROM bookings b JOIN leads l ON l.id=b.lead_id AND l.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.created_at>=DATE_SUB(NOW(),INTERVAL 24 MONTH) AND l.origin_city IS NOT NULL AND TRIM(l.origin_city)<>\'\' GROUP BY l.origin_city'); $historyQuery->execute([$tenant]);
+    foreach($historyQuery->fetchAll() as $historyRow) { $key=normalized_city_key((string)$historyRow['origin_city']); if($key!=='') $bookingHistory[$key]=($bookingHistory[$key]??0)+(int)$historyRow['booking_count']; }
     $from=new DateTimeImmutable('today'); $to=$from->modify('+15 months'); $events=[]; $observedMedian=observed_booking_median($tenant);
     for($y=(int)$from->format('Y');$y<=(int)$to->format('Y');$y++) foreach(national_calendar_events($y,(string)$hotel['state']) as $event) {
         $d=new DateTimeImmutable($event['date']); if($d >= $from && $d <= $to) $events[]=$event;
@@ -120,9 +135,12 @@ function generate_opportunities(int $tenant, int $hotelId): int {
         if(isset($event['city']) && mb_strtolower($event['city'])!==mb_strtolower($city['name']) && $event['category']==='municipal') continue;
         $distance=(float)$city['distance_km']; if($distance>(int)$hotel['radius_km']) continue;
         $verification=$event['verification'] ?? 'national'; $days=calibrated_lead_days($event['category'],$distance,$observedMedian); $start=(new DateTimeImmutable($event['date']))->modify('-'.$days.' days');
-        $score=score_opportunity($event['category'],$distance,$verification,isset($city['population'])?(int)$city['population']:null);
+        $originBookings=$bookingHistory[normalized_city_key((string)$city['name'])]??null;
+        $score=score_opportunity($event['category'],$distance,$verification,isset($city['population'])?(int)$city['population']:null,$originBookings);
         $history=$observedMedian!==null?'; mediana recente entre reserva e check-in de '.$observedMedian.' dias':' ; ainda sem histórico suficiente de reservas para calibrar a antecedência';
-        $reason=sprintf('Cidade a %.1f km do hotel; evento %s; preparação recomendada de %d dias%s; %s.', $distance, $event['category']==='municipal'?'municipal':($event['category']==='hotel'?'de demanda hoteleira':'nacional'), $days, $history, $verification==='verified'?'fonte municipal validada':'confirme a fonte e a disponibilidade antes de investir');
+        $historyPoints=origin_booking_points($originBookings);
+        $cityHistory=$originBookings===null?'histórico de reserva por origem indisponível (0 de 15 pontos)':$originBookings.' reservas atribuídas com origem nesta cidade nos últimos 24 meses ('.$historyPoints.' de 15 pontos de histórico)';
+        $reason=sprintf('Cidade a %.1f km do hotel; evento %s; preparação recomendada de %d dias%s; %s; %s.', $distance, $event['category']==='municipal'?'municipal':($event['category']==='hotel'?'de demanda hoteleira':'nacional'), $days, $history, $cityHistory, $verification==='verified'?'fonte municipal validada':'confirme a fonte e a disponibilidade antes de investir');
         $insert->execute([$tenant,$hotelId,$event['id']??null,$city['name'],$city['state'],$event['name'],$event['date'],$distance,$score,$start->format('Y-m-d'),$days,$reason]); $count++;
     }
     return $count;

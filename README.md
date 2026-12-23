@@ -9,7 +9,7 @@ Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A a
 - Radar de oportunidades com feriados nacionais consultados na BrasilAPI e calendário local de contingência, datas de interesse hoteleiro e eventos municipais.
 - Fila automática para pesquisar feriados municipais de todas as cidades com UF conhecida no raio. O cron processa as pesquisas e guarda URL/trecho como candidatos pendentes de revisão. A busca individual continua disponível.
 - Antecedência de campanha calculada por categoria e distância, com score e justificativa para cada oportunidade.
-- CRM com origem, UTMs, autorização de contato, descadastro e etapas do funil.
+- CRM com cidade de origem opcional, UTMs, autorização de contato, descadastro e etapas do funil. Reservas atribuídas alimentam o sinal de cidades com histórico conhecido.
 - Landing pages públicas de captura com consentimento separado para responder ao pedido e para receber marketing, aviso de privacidade, honeypot básico e registro de visitas/conversões.
 - Campanhas de e-mail e WhatsApp. Prévia segura por padrão, fila em lotes, SMTP/mail() e ZapAPI com modelo aprovado, variáveis de template e idempotência.
 - Assistente de copy com OpenAI quando a chave por tenant é configurada, além de texto-base local.

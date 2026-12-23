@@ -70,9 +70,9 @@ Antes de ordenar, passar por filtros:
 
 A oportunidade representa cidade × sinal × check-in/check-out. Consolidar sinais que apontem para as mesmas noites, preservando suas fontes. Examinar estoque e objetivo noite a noite. Uma única noite indisponível pode invalidar o pacote.
 
-## Prioridade explicável
+## Modelo-alvo de prioridade
 
-Depois dos filtros, o hotel pode ordenar candidatos por índice de partida. Os pesos são **hipóteses a validar no piloto**:
+Depois dos filtros, o modelo-alvo do hotel pode ordenar candidatos por índice. Os pesos abaixo são **hipóteses a validar no piloto** e ainda dependem de dados de estoque, margem e público alcançável:
 
 | Dimensão | Peso de teste |
 | --- | ---: |
@@ -86,6 +86,12 @@ Depois dos filtros, o hotel pode ordenar candidatos por índice de partida. Os p
 A soma dos fatores normalizados em 0–100 produz o índice. Exibir componentes e fontes. Separar confiança documental de potencial comercial. Contatos autorizados e alcance pago estimado aparecem em campos diferentes. Não preencher informação ausente com zero presumido.
 
 A pontuação só ordena opções elegíveis. O objetivo comercial final é avaliar margem incremental provável depois do custo de campanhas e canais, sem contar duas vezes receita atribuída.
+
+### Índice inicial implementado
+
+O primeiro índice do PubliStation prioriza distância até o destino (até 35 pontos), tipo de ocasião (até 28), confiança da evidência (até 20), população aproximada (até 5) e reservas atribuídas àquela cidade de origem nos últimos 24 meses (até 15). O resultado é limitado a 100. A parcela de histórico cresce de forma logarítmica para evitar que poucas cidades dominem a lista só por volume. A origem pode vir do CRM ou ser informada opcionalmente na landing page. A comparação de cidade ignora diferença entre maiúsculas, minúsculas e acentos. Cada recomendação mostra a distância, evidência, quantidade observada de reservas atribuídas e pontos de histórico, ou informa quando esse histórico ainda não existe.
+
+Este índice é uma triagem inicial e não estima receita incremental, margem ou disponibilidade. O piloto deve validar os pesos. Estoque, tarifa, custo de mídia, alcance e cancelamentos ainda precisam ser informados pelo hotel ou integrados antes de o índice representar uma decisão de investimento.
 
 ## Antecedência da campanha
 
