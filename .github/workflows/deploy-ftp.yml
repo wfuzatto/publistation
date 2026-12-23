@@ -80,40 +80,41 @@ jobs:
     needs: quality-gates
     runs-on: ubuntu-latest
     env:
-      FTP_HOST: ${{ secrets.FTP_HOST || secrets.FTP_SERVER }}
-      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_HOST: ${{ secrets.FTP_HOST || secrets.FTP_SERVER || vars.FTP_HOST || vars.FTP_SERVER }}
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME || vars.FTP_USERNAME }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-      FTP_PATH: ${{ inputs.ftp_path || secrets.FTP_PATH || '/public_html/publistation' }}
+      FTP_PATH: ${{ inputs.ftp_path || secrets.FTP_PATH || vars.FTP_PATH || '/public_html/publistation' }}
       FTP_PROTOCOL: ftp
       FTP_PORT: '21'
-      APP_URL: ${{ secrets.APP_URL || secrets.SITE_URL }}
+      APP_URL: ${{ secrets.APP_URL || secrets.SITE_URL || vars.APP_URL || vars.SITE_URL }}
       APP_KEY: ${{ secrets.APP_KEY }}
-      LOCAWEB_DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST }}
-      LOCAWEB_DB_PORT: ${{ secrets.LOCAWEB_DB_PORT || secrets.DB_PORT || '3306' }}
-      LOCAWEB_DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME }}
-      LOCAWEB_DB_USERNAME: ${{ secrets.LOCAWEB_DB_USERNAME || secrets.DB_USERNAME || secrets.DB_USER }}
+      LOCAWEB_DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST || vars.LOCAWEB_DB_HOST || vars.DB_HOST }}
+      LOCAWEB_DB_PORT: ${{ secrets.LOCAWEB_DB_PORT || secrets.DB_PORT || vars.LOCAWEB_DB_PORT || vars.DB_PORT || '3306' }}
+      LOCAWEB_DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME || vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME }}
+      LOCAWEB_DB_USERNAME: ${{ secrets.LOCAWEB_DB_USERNAME || secrets.DB_USERNAME || secrets.DB_USER || vars.LOCAWEB_DB_USERNAME || vars.DB_USERNAME || vars.DB_USER }}
       LOCAWEB_DB_PASSWORD: ${{ secrets.LOCAWEB_DB_PASSWORD || secrets.DB_PASSWORD }}
-      CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || '0' }}
+      CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || vars.CAMPAIGN_DELIVERY_ENABLED || '0' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check deployment settings
         env:
-          FTP_HOST: ${{ secrets.FTP_HOST || secrets.FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_HOST: ${{ secrets.FTP_HOST || secrets.FTP_SERVER || vars.FTP_HOST || vars.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME || vars.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          APP_URL: ${{ secrets.APP_URL || secrets.SITE_URL }}
+          APP_URL: ${{ secrets.APP_URL || secrets.SITE_URL || vars.APP_URL || vars.SITE_URL }}
           APP_KEY: ${{ secrets.APP_KEY }}
-          DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST }}
-          DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME }}
-          DB_USERNAME: ${{ secrets.LOCAWEB_DB_USERNAME || secrets.DB_USERNAME || secrets.DB_USER }}
+          DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST || vars.LOCAWEB_DB_HOST || vars.DB_HOST }}
+          DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME || vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME }}
+          DB_USERNAME: ${{ secrets.LOCAWEB_DB_USERNAME || secrets.DB_USERNAME || secrets.DB_USER || vars.LOCAWEB_DB_USERNAME || vars.DB_USERNAME || vars.DB_USER }}
           DB_PASSWORD: ${{ secrets.LOCAWEB_DB_PASSWORD || secrets.DB_PASSWORD }}
+          CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || vars.CAMPAIGN_DELIVERY_ENABLED || '0' }}
         run: |
           python3 - <<'PY'
           import os, sys
           required = ['FTP_HOST', 'FTP_USERNAME', 'FTP_PASSWORD', 'APP_URL', 'APP_KEY', 'DB_HOST', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD']
           missing = [key for key in required if not os.environ.get(key)]
           if missing:
-              print('Missing required GitHub Actions secrets: ' + ', '.join(missing), file=sys.stderr)
+              print('Missing required GitHub Actions configuration values: ' + ', '.join(missing), file=sys.stderr)
               sys.exit(1)
           if not os.environ['APP_URL'].startswith('https://'):
               print('APP_URL must use HTTPS.', file=sys.stderr)

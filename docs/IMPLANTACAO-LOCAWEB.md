@@ -12,7 +12,7 @@
 
 O workflow `Publish PubliStation to Locaweb by FTP` publica automaticamente depois de cada push em `main` e também pode ser iniciado manualmente. Os testes automatizados são uma barreira antes do deploy. Ele conecta em FTP simples na porta 21, envia somente a lista permitida de arquivos, salva uma cópia dos arquivos substituídos em `storage/deploy-backups` e confere o SHA-256 do conteúdo lido de volta pelo FTP. O publicador não apaga arquivos fora dessa lista.
 
-Configure estes secrets no repositório. Nenhum valor secreto deve ser colocado no código ou nos arquivos versionados.
+Configure a conexão FTP, a URL pública e a conexão ao banco em GitHub Actions. O workflow aceita Actions Variables ou Secrets para host, usuário, diretório, URL e identificadores do banco. Guarde obrigatoriamente senhas e a chave de aplicação em Actions Secrets. Nenhum valor secreto deve ser colocado no código ou nos arquivos versionados.
 
 - `FTP_HOST` ou `FTP_SERVER`
 - `FTP_USERNAME`
@@ -31,7 +31,9 @@ O `FTP_PATH` deve corresponder ao caminho presente em `APP_URL`. Por exemplo, se
 
 O banco precisa existir antes do primeiro deploy. A primeira chamada HTTP aplica migrações idempotentes. O workflow executa `/?health=1` depois do upload e falha se a aplicação não conseguir acessar o banco.
 
-O `.env` de produção é gerado temporariamente no runner a partir dos secrets, fica fora do checkout e é enviado para o diretório de destino. O repositório mantém somente `.env.example`. `APP_DEBUG` permanece desligado. Campanhas começam desabilitadas, a menos que `CAMPAIGN_DELIVERY_ENABLED` esteja explicitamente configurado como `1`.
+O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. As Actions Variables são apropriadas para endereço, URL, caminho e nomes de usuário ou banco. `APP_KEY`, `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets.
+
+O `.env` de produção é gerado temporariamente no runner a partir da configuração do Actions, fica fora do checkout e é enviado para o diretório de destino. O repositório mantém somente `.env.example`. `APP_DEBUG` permanece desligado. Campanhas começam desabilitadas, a menos que `CAMPAIGN_DELIVERY_ENABLED` esteja explicitamente configurado como `1`.
 
 ## Segurança do transporte
 
