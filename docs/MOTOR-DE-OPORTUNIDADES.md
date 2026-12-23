@@ -2,7 +2,7 @@
 
 ## Responsabilidade no PubliStation
 
-O motor de oportunidades é um módulo nativo do PubliStation. Sua unidade de análise é **tenant/hotel × cidade de origem × ocasião × datas da estadia**. A recomendação precisa explicar por que esse mercado, essas noites e esse prazo foram escolhidos.
+O motor de oportunidades é um módulo nativo do PubliStation, plataforma web multitenant. Cada cálculo é executado no contexto do tenant do hotel e usa dados restritos a ele. Sua unidade de análise é **tenant/hotel × cidade de origem × ocasião × datas da estadia**. A recomendação precisa explicar por que esse mercado, essas noites e esse prazo foram escolhidos.
 
 O motor identifica uma oportunidade. O hotel confirma preço, oferta, estoque e condições, e aprova a campanha. Uma oportunidade promissora não significa que toda pessoa daquela cidade terá folga ou interesse.
 
