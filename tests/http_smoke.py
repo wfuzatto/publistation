@@ -50,7 +50,7 @@ queued = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'action'
 assert 'pesquisas municipais aguardam' in queued, 'Municipal holiday jobs were not queued'
 landing_form = request('/?page=landing')
 request('/?page=landing', {'_csrf': csrf(landing_form), 'action': 'save_landing', 'title': 'HTTP smoke offer', 'slug': 'http-smoke', 'headline': 'Uma estadia de teste', 'body': 'Conteúdo de validação local.', 'offer': 'Consultar disponibilidade'})
-query = urlencode({'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke'})
+query = 'landing=' + tenant_slug + '/http-smoke&' + urlencode({'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke'})
 public = request('/?' + query)
 assert 'Vamos planejar sua estadia?' in public, 'Public landing route did not render: '+repr(public[:1200])
 privacy = request('/?privacy=' + tenant_slug)
