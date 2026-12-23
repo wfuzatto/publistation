@@ -4,6 +4,12 @@ declare(strict_types=1);
 function worker_request_authorized(string $provided,string $expected,bool $secure,string $method): bool {
     return $secure && $method==='POST' && strlen($expected)>=32 && $provided!=='' && hash_equals($expected,$provided);
 }
+function scheduler_request_authorized(string $provided,string $expectedHash,bool $secure,string $method): bool {
+    return $secure && $method==='POST'
+        && preg_match('/\A[a-f0-9]{64}\z/D',$provided)===1
+        && preg_match('/\A[a-f0-9]{64}\z/D',$expectedHash)===1
+        && hash_equals($expectedHash,hash('sha256',$provided));
+}
 function run_worker_batch(int $deliveryLimit=25,int $municipalLimit=1,int $automationLimit=1): array {
     $pdo=db(); $lock=hash('sha256',envv('DB_DATABASE').'|publistation-worker');
     $q=$pdo->prepare('SELECT GET_LOCK(?,0)'); $q->execute([$lock]);

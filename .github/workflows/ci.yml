@@ -65,6 +65,7 @@ jobs:
             sleep 1
           done
           python3 tests/http_smoke.py
+          python3 tests/scheduler_smoke.py
           CAMPAIGN_DELIVERY_ENABLED=1 ZAPAPI_BASE_URL=http://127.0.0.1:8087 php tests/provider_smoke.php
           worker_result=$(php worker.php --limit=1 --municipal-limit=1)
           echo "$worker_result"

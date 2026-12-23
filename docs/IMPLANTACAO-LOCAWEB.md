@@ -52,6 +52,18 @@ Mantenha envios desligados até configurar e testar o SMTP de cada hotel e o tok
 
 O workflow `Process PubliStation queues` está agendado para invocar `cron.php` por HTTPS autenticado a cada 15 minutos. A criação de execuções agendadas ainda precisa ser confirmada no GitHub Actions. O agendamento do GitHub pode sofrer atrasos. O token é derivado da senha FTP durante o deploy e a execução do workflow. Após rotacionar a senha, publique novamente antes de retomar o processamento. A rota rejeita requisições sem HTTPS, POST e token válido.
 
+### Agendador HTTP da Locaweb
+
+Para processamento durante o dia, cadastre uma tarefa em **Hospedagem → Configurações → Tarefas via HTTP**. Use `https://publistation1.websiteseguro.com/scheduler.php`, método `POST` e periodicidade de 15 minutos. Em **Parâmetros**, cole `scheduler_token=<token>`. Não coloque o token na URL. Se o painel exigir rotinas separadas, configure os minutos 00, 15, 30 e 45 de cada hora. O token autoriza somente o processamento da fila e não retorna dados de hóspedes.
+
+O verificador SHA-256 desta instalação fica em `.github/locaweb-scheduler.sha256`. O valor original deve permanecer privado. No Windows que o criou, o utilitário a seguir copia o parâmetro para a área de transferência a partir do arquivo protegido pelo Windows. Substitua os caminhos pelos da instalação.
+
+```powershell
+& .\bin\locaweb-scheduler-token.ps1 -Mode Copy -TokenFile 'C:\caminho\privado\locaweb-scheduler-token.clixml'
+```
+
+Para criar um verificador e token novos em outra instalação, use `-Mode New` com `-TokenFile` fora do repositório e `-HashFile .github/locaweb-scheduler.sha256` em um caminho ainda inexistente. Faça o deploy do novo verificador e atualize a tarefa no painel. Não versione o arquivo `.clixml`. Para conferir a última execução da tarefa HTTP, use `-Mode Check -TokenFile <arquivo> -Url https://publistation1.websiteseguro.com/scheduler.php`. A consulta é somente leitura. Se o domínio definitivo tiver certificado válido, a URL pode ser trocada por ele.
+
 Na hospedagem deste projeto foi cadastrada uma tarefa CLI diária às 02:01 no horário do servidor. O caminho foi verificado pelo diagnóstico autenticado. A primeira execução automática ainda precisa ser confirmada pelo horário de conclusão exibido no radar. Em outras instalações, configure o cron CLI da hospedagem para chamar o worker. A [documentação da Locaweb](https://www.locaweb.com.br/ajuda/wiki/como-usar-o-agendador-de-tarefas-hospedagem-de-sites/) informa restrição de horários para comandos cron em máquinas compartilhadas. Confira as opções do plano.
 
 ```text

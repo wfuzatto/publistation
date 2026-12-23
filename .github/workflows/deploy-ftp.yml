@@ -70,6 +70,7 @@ jobs:
             sleep 1
           done
           python3 tests/http_smoke.py
+          python3 tests/scheduler_smoke.py
           CAMPAIGN_DELIVERY_ENABLED=1 ZAPAPI_BASE_URL=http://127.0.0.1:8087 php tests/provider_smoke.php
           worker_result=$(php worker.php --limit=1 --municipal-limit=1)
           echo "$worker_result"
@@ -154,11 +155,16 @@ jobs:
           from pathlib import Path
           sys.path.insert(0, str(Path.cwd() / 'bin'))
           from ftp_deploy import worker_token
+          scheduler_hash_file = Path('.github/locaweb-scheduler.sha256')
+          scheduler_hash = scheduler_hash_file.read_text(encoding='ascii').strip() if scheduler_hash_file.exists() else ''
+          if scheduler_hash and (len(scheduler_hash) != 64 or any(c not in '0123456789abcdef' for c in scheduler_hash)):
+              raise SystemExit('Invalid scheduler token verifier.')
           values = {
               'APP_NAME': 'PubliStation',
               'APP_URL': os.environ['APP_URL'],
               'APP_KEY': os.environ['APP_KEY'],
               'WORKER_TOKEN': worker_token(os.environ['FTP_PASSWORD']),
+              'SCHEDULER_TOKEN_SHA256': scheduler_hash,
               'APP_TIMEZONE': 'America/Sao_Paulo',
               'APP_DEBUG': '0',
               'DB_HOST': os.environ['LOCAWEB_DB_HOST'],

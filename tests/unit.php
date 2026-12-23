@@ -40,6 +40,8 @@ $deliverySetting=getenv('CAMPAIGN_DELIVERY_ENABLED'); putenv('CAMPAIGN_DELIVERY_
 check(run_campaign_worker()['disabled']===true,'worker de campanhas respeita bloqueio global de envio');
 putenv('CAMPAIGN_DELIVERY_ENABLED=1'); check(campaign_delivery_enabled(),'envio habilitado reconhece configuração explícita'); putenv('CAMPAIGN_DELIVERY_ENABLED=0');
 check(worker_request_authorized(str_repeat('a',64),str_repeat('a',64),true,'POST')&&!worker_request_authorized(str_repeat('a',64),str_repeat('a',64),false,'POST')&&!worker_request_authorized('x',str_repeat('a',64),true,'POST')&&!worker_request_authorized(str_repeat('a',64),str_repeat('a',64),true,'GET'),'worker web exige HTTPS, POST e token válido');
+$schedulerToken=str_repeat('a',64); $schedulerHash=hash('sha256',$schedulerToken);
+check(scheduler_request_authorized($schedulerToken,$schedulerHash,true,'POST')&&!scheduler_request_authorized($schedulerToken,$schedulerHash,false,'POST')&&!scheduler_request_authorized($schedulerToken,$schedulerHash,true,'GET')&&!scheduler_request_authorized(str_repeat('b',64),$schedulerHash,true,'POST')&&!scheduler_request_authorized($schedulerToken,'',true,'POST'),'agendador exige HTTPS, POST e token com verificador configurado');
 if($deliverySetting===false) putenv('CAMPAIGN_DELIVERY_ENABLED'); else putenv('CAMPAIGN_DELIVERY_ENABLED='.$deliverySetting);
 check(role_allows_action('sales','save_booking')&&role_allows_action('sales','unsubscribe_lead')&&!role_allows_action('sales','send_campaign'),'permissões separadas para vendas e marketing');
 check(role_allows_action('owner','create_team_user')&&!role_allows_action('manager','create_team_user'),'gerenciamento de equipe reservado ao proprietário');

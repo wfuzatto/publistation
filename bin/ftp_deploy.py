@@ -35,6 +35,7 @@ RUNTIME_FILES = [
     Path("assets/app.css"),
     Path("worker.php"),
     Path("cron.php"),
+    Path("scheduler.php"),
     Path("index.php"),
 ]
 
