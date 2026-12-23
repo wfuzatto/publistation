@@ -9,9 +9,14 @@ import io
 import json
 import os
 import secrets
+import http.client
+import ssl
+import time
 from pathlib import Path, PurePosixPath
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_FILES = [
@@ -89,10 +94,103 @@ def normalize_app_url(value: str) -> str:
     url = value.strip()
     if "://" not in url:
         url = "https://" + url.lstrip("/")
-    parsed = urlsplit(url)
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise RuntimeError("APP_URL must be a valid public HTTP(S) base URL.") from exc
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or any(c.isspace() for c in url):
         raise RuntimeError("APP_URL must be a public HTTP(S) base URL without credentials, query or fragment.")
     return urlunsplit(("https", parsed.netloc, parsed.path.rstrip("/"), "", ""))
+
+
+def https_available(url: str) -> bool:
+    """Check DNS and certificate validation before choosing the canonical host."""
+    parsed = urlsplit(normalize_app_url(url))
+    connection = http.client.HTTPSConnection(
+        parsed.hostname, parsed.port or 443, timeout=8, context=ssl.create_default_context()
+    )
+    try:
+        connection.connect()
+        return True
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
+def select_app_url(canonical: str, preview: str, available=https_available) -> str:
+    canonical, preview = normalize_app_url(canonical), normalize_app_url(preview)
+    return canonical if available(canonical) else preview
+
+
+def public_status(url: str) -> tuple[int, bytes]:
+    request = Request(url, headers={"User-Agent": "PubliStation-Deploy/1.0", "Cache-Control": "no-cache"})
+    origin = urlsplit(url)[:2]
+    try:
+        with urlopen(request, timeout=15) as response:
+            if urlsplit(response.geturl())[:2] != origin:
+                return 0, b""
+            return response.status, response.read(256)
+    except HTTPError as exc:
+        if urlsplit(exc.geturl())[:2] != origin:
+            return 0, b""
+        return exc.code, b""
+    except (URLError, OSError):
+        return 0, b""
+
+
+def remote_directory(value: str) -> str:
+    if not value.startswith("/") or value.startswith("//") or ".." in PurePosixPath(value).parts or any(c in value for c in "\r\n\0"):
+        raise RuntimeError("FTP returned an invalid working directory.")
+    return "/" + "/".join(p for p in PurePosixPath(value).parts if p not in ("/", "")) + ("/" if value.strip("/") else "")
+
+
+def probe_document_root(ftp: ftplib.FTP, directory: str, preview_url: str, fetch=public_status) -> bool:
+    """Prove that a directory serves the preview host using a disposable, non-secret file."""
+    name = "publistation-probe-" + secrets.token_hex(16) + ".txt"
+    content = secrets.token_hex(24).encode("ascii")
+    try:
+        ftp.cwd(directory)
+    except ftplib.error_perm as exc:
+        if str(exc).startswith("550"):
+            return False
+        raise
+    try:
+        ftp.storbinary("STOR " + name, io.BytesIO(content))
+    except ftplib.error_perm as exc:
+        if str(exc).startswith("550"):
+            return False
+        raise
+    try:
+        for attempt in range(3):
+            status, body = fetch(preview_url + "/" + name)
+            if status == 200 and body == content:
+                return True
+            if attempt < 2:
+                time.sleep(1)
+        return False
+    finally:
+        ftp.delete(name)
+
+
+def discover_document_root(ftp: ftplib.FTP, configured: str, preview: str, explicit: bool = False, probe=probe_document_root) -> str:
+    preview = normalize_app_url(preview)
+    initial = remote_directory(ftp.pwd())
+    candidates = []
+    if configured:
+        candidates.append(remote_directory(configured))
+    if not explicit:
+        candidates.extend([initial, remote_directory(initial + "public_html")])
+    if explicit and not configured:
+        raise RuntimeError("An explicit FTP path was requested without a directory.")
+    try:
+        for candidate in dict.fromkeys(candidates):
+            if probe(ftp, candidate, preview):
+                return candidate
+    finally:
+        ftp.cwd(initial)
+    raise RuntimeError("No FTP directory was verified against the HTTPS preview. Check the Locaweb document root and preview URL.")
 
 
 def ensure_remote_directory(ftp: ftplib.FTP, path: str) -> None:
@@ -118,20 +216,42 @@ def retrieve(ftp: ftplib.FTP, path: str) -> bytes | None:
 
 def upload_verified(ftp: ftplib.FTP, remote: str, content: bytes) -> None:
     temporary = remote + ".publistation-uploading"
-    ftp.storbinary("STOR " + temporary, io.BytesIO(content))
-    readback = retrieve(ftp, temporary)
-    if readback is None or hashlib.sha256(readback).digest() != hashlib.sha256(content).digest():
+    try:
+        ftp.storbinary("STOR " + temporary, io.BytesIO(content))
+        readback = retrieve(ftp, temporary)
+        if readback is None or hashlib.sha256(readback).digest() != hashlib.sha256(content).digest():
+            raise RuntimeError("Remote checksum verification failed for a release file.")
+        try:
+            ftp.delete(remote)
+        except ftplib.error_perm as exc:
+            if not str(exc).startswith("550"):
+                raise
+        ftp.rename(temporary, remote)
+    except Exception:
         try:
             ftp.delete(temporary)
         except ftplib.all_errors:
             pass
-        raise RuntimeError("Remote checksum verification failed for a release file.")
+        raise
+
+
+def verify_private_paths(ftp: ftplib.FTP, target: str, preview: str, fetch=public_status) -> None:
+    """Confirm Apache protects secrets and backups before transferring any private data."""
+    suffix = secrets.token_hex(16)
+    markers = [".env.publistation-probe-" + suffix, "storage/publistation-probe-" + suffix + ".txt"]
+    ensure_remote_directory(ftp, target + "storage/")
+    uploaded: list[str] = []
     try:
-        ftp.delete(remote)
-    except ftplib.error_perm as exc:
-        if not str(exc).startswith("550"):
-            raise
-    ftp.rename(temporary, remote)
+        for name in markers:
+            ftp.storbinary("STOR " + target + name, io.BytesIO(b"private-path-probe"))
+            uploaded.append(name)
+        for name in markers:
+            status, _ = fetch(preview + "/" + name)
+            if status not in (403, 404):
+                raise RuntimeError("The web server did not deny access to protected runtime paths.")
+    finally:
+        for name in uploaded:
+            ftp.delete(target + name)
 
 
 def publish(files: dict[str, bytes]) -> None:
@@ -147,40 +267,92 @@ def publish(files: dict[str, bytes]) -> None:
         raise RuntimeError("FTP_HOST/FTP_SERVER, FTP_USERNAME and FTP_PASSWORD are required.")
     if "://" in host or "/" in host or any(char.isspace() for char in host):
         raise RuntimeError("FTP host must be a hostname without a URL scheme or path.")
-    target = deployment_path(os.getenv("FTP_PATH", "/public_html/publistation"))
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    backup = target + "storage/deploy-backups/" + stamp + "/"
+    preview = os.getenv("LOCAWEB_PREVIEW_URL", "")
+    if not preview:
+        raise RuntimeError("LOCAWEB_PREVIEW_URL is required to verify the FTP document root.")
+    preview = normalize_app_url(preview)
     ftp = ftplib.FTP(timeout=30)
     try:
         ftp.connect(host, 21)
         ftp.login(username, password)
         ftp.set_pasv(True)
+        target = discover_document_root(ftp, os.getenv("FTP_PATH", ""), preview, os.getenv("FTP_PATH_EXPLICIT") == "1")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        backup = target + "storage/deploy-backups/" + stamp + "/"
         ensure_remote_directory(ftp, target)
         if ".env" in files:
             files[".env"] = with_stable_app_key(files[".env"], retrieve(ftp, target + ".env"))
 
-        # Back up only paths this release will replace. Never remove unrelated site files.
+        # Read the existing release before changing any public files.
         backups: dict[str, bytes] = {}
         for relative in files:
             existing = retrieve(ftp, target + relative)
             if existing is not None:
                 backups[relative] = existing
-        if backups:
-            ensure_remote_directory(ftp, backup)
-            for relative, content in backups.items():
-                parent = str(PurePosixPath(relative).parent)
-                remote_parent = backup + ("" if parent == "." else parent + "/")
-                if parent != ".":
-                    ensure_remote_directory(ftp, remote_parent)
-                upload_verified(ftp, backup + relative, content)
 
-        for relative, content in files.items():
-            parent = str(PurePosixPath(relative).parent)
-            if parent != ".":
-                ensure_remote_directory(ftp, target + parent + "/")
-            upload_verified(ftp, target + relative, content)
-            print(f"Uploaded and verified {relative} ({len(content)} bytes)")
-        print(f"Plain FTP deployment completed to {target}")
+        def restore_htaccess() -> None:
+            if ".htaccess" in backups:
+                upload_verified(ftp, target + ".htaccess", backups[".htaccess"])
+            else:
+                try:
+                    ftp.delete(target + ".htaccess")
+                except ftplib.error_perm as exc:
+                    if not str(exc).startswith("550"):
+                        raise
+
+        # Install and verify access rules before writing any secrets or backups under the web root.
+        try:
+            upload_verified(ftp, target + ".htaccess", files[".htaccess"])
+            verify_private_paths(ftp, target, preview)
+        except Exception:
+            restore_htaccess()
+            raise
+
+        # Back up only paths this release replaces. Leave unrelated site files untouched.
+        try:
+            if backups:
+                ensure_remote_directory(ftp, backup)
+                for relative, content in backups.items():
+                    parent = str(PurePosixPath(relative).parent)
+                    remote_parent = backup + ("" if parent == "." else parent + "/")
+                    if parent != ".":
+                        ensure_remote_directory(ftp, remote_parent)
+                    upload_verified(ftp, backup + relative, content)
+        except Exception:
+            restore_htaccess()
+            raise
+
+        touched: list[str] = []
+        try:
+            for relative, content in files.items():
+                if relative == ".htaccess":
+                    print("Uploaded and verified .htaccess")
+                    continue
+                parent = str(PurePosixPath(relative).parent)
+                if parent != ".":
+                    ensure_remote_directory(ftp, target + parent + "/")
+                touched.append(relative)
+                upload_verified(ftp, target + relative, content)
+                print(f"Uploaded and verified {relative} ({len(content)} bytes)")
+        except Exception as exc:
+            rollback_failed = False
+            for relative in reversed(touched):
+                try:
+                    if relative in backups:
+                        upload_verified(ftp, target + relative, backups[relative])
+                    else:
+                        try:
+                            ftp.delete(target + relative)
+                        except ftplib.error_perm as missing:
+                            if not str(missing).startswith("550"):
+                                raise
+                except Exception:
+                    rollback_failed = True
+            if rollback_failed:
+                raise RuntimeError("Deployment failed and rollback was incomplete. Access protections remain installed. Restore the verified backup.") from exc
+            restore_htaccess()
+            raise
+        print("Plain FTP deployment completed to the verified document root.")
     finally:
         try:
             ftp.quit()

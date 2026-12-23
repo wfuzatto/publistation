@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       ftp_path:
-        description: Remote folder. Defaults to /public_html/publistation
+        description: Optional FTP folder, verified against the HTTPS preview
         required: false
         type: string
 
@@ -84,10 +84,12 @@ jobs:
       FTP_HOST: ${{ secrets.FTP_HOST || secrets.FTP_SERVER || vars.FTP_HOST || vars.FTP_SERVER }}
       FTP_USERNAME: ${{ secrets.FTP_USERNAME || vars.FTP_USERNAME }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-      FTP_PATH: ${{ inputs.ftp_path || secrets.FTP_PATH || vars.FTP_PATH || '/public_html/publistation' }}
+      FTP_PATH: ${{ inputs.ftp_path || secrets.FTP_PATH || vars.FTP_PATH || '' }}
+      FTP_PATH_EXPLICIT: ${{ inputs.ftp_path && '1' || '0' }}
       FTP_PROTOCOL: ftp
       FTP_PORT: '21'
-      APP_URL: ${{ secrets.APP_URL || secrets.SITE_URL || vars.APP_URL || vars.SITE_URL }}
+      APP_CANONICAL_URL: ${{ vars.APP_CANONICAL_URL || 'https://publistation.inf.br' }}
+      LOCAWEB_PREVIEW_URL: ${{ vars.LOCAWEB_PREVIEW_URL || format('https://{0}.websiteseguro.com', secrets.FTP_USERNAME || vars.FTP_USERNAME) }}
       APP_KEY: ${{ secrets.APP_KEY }}
       LOCAWEB_DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST || vars.LOCAWEB_DB_HOST || vars.DB_HOST }}
       LOCAWEB_DB_PORT: ${{ secrets.LOCAWEB_DB_PORT || secrets.DB_PORT || vars.LOCAWEB_DB_PORT || vars.DB_PORT || '3306' }}
@@ -102,7 +104,6 @@ jobs:
           FTP_HOST: ${{ secrets.FTP_HOST || secrets.FTP_SERVER || vars.FTP_HOST || vars.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME || vars.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          APP_URL: ${{ secrets.APP_URL || secrets.SITE_URL || vars.APP_URL || vars.SITE_URL }}
           APP_KEY: ${{ secrets.APP_KEY }}
           DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST || vars.LOCAWEB_DB_HOST || vars.DB_HOST }}
           DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME || vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME }}
@@ -112,7 +113,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, sys
-          required = ['FTP_HOST', 'FTP_USERNAME', 'FTP_PASSWORD', 'APP_URL', 'DB_HOST', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD']
+          required = ['FTP_HOST', 'FTP_USERNAME', 'FTP_PASSWORD', 'APP_CANONICAL_URL', 'LOCAWEB_PREVIEW_URL', 'DB_HOST', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD']
           missing = [key for key in required if not os.environ.get(key)]
           if missing:
               print('Missing required GitHub Actions configuration values: ' + ', '.join(missing), file=sys.stderr)
@@ -132,15 +133,16 @@ jobs:
               sys.exit(1)
           from pathlib import Path
           sys.path.insert(0, str(Path.cwd() / 'bin'))
-          from ftp_deploy import normalize_app_url
+          from ftp_deploy import normalize_app_url, select_app_url
           try:
-              app_url = normalize_app_url(os.environ['APP_URL'])
+              preview_url = normalize_app_url(os.environ['LOCAWEB_PREVIEW_URL'])
+              app_url = select_app_url(os.environ['APP_CANONICAL_URL'], preview_url)
           except RuntimeError as exc:
               print(str(exc), file=sys.stderr)
               sys.exit(1)
-          os.environ['APP_URL'] = app_url
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as workflow_env:
               workflow_env.write('APP_URL=' + app_url + '\n')
+              workflow_env.write('LOCAWEB_PREVIEW_URL=' + preview_url + '\n')
           print('FTP, site URL and database configuration are present.')
           PY
       - name: Generate private runtime configuration
@@ -172,9 +174,12 @@ jobs:
         run: python3 bin/ftp_deploy.py --runtime-env "$RUNNER_TEMP/publistation.runtime.env"
       - name: Run deployed HTTP smoke test
         run: |
-          response=$(curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-connrefused "${APP_URL%/}/?health=1")
-          if [[ "$response" != *'"ok":true'* ]]; then
-            echo 'Deployed health endpoint did not return ok.' >&2
-            exit 1
-          fi
+          for base in "$LOCAWEB_PREVIEW_URL" "$APP_URL"; do
+            response=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 8 --retry-delay 5 --retry-connrefused "${base%/}/?health=1")
+            printf '%s' "$response" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("ok") is True and data.get("app")=="PubliStation" and data.get("schema",0)>=6, "Invalid deployed health response"'
+            html=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "${base%/}/")
+            [[ "$html" == *PubliStation* ]] || { echo 'The application page did not render.' >&2; exit 1; }
+            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --proto '=https' "${base%/}/.env")
+            [[ "$status" == 403 || "$status" == 404 ]] || { echo 'The environment file is not protected.' >&2; exit 1; }
+          done
           echo 'Deployed application health check passed.'

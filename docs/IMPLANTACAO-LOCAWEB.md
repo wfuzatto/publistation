@@ -17,8 +17,9 @@ Configure a conexão FTP, a URL pública e a conexão ao banco em GitHub Actions
 - `FTP_HOST` ou `FTP_SERVER`
 - `FTP_USERNAME`
 - `FTP_PASSWORD`
-- `FTP_PATH` opcional, por exemplo `/public_html/publistation`
-- `APP_URL` ou `SITE_URL`, com o domínio e caminho público da aplicação
+- `FTP_PATH` opcional, como candidato ao diretório público
+- `APP_CANONICAL_URL` opcional em Actions Variables, com a URL HTTPS definitiva. O padrão deste projeto é `https://publistation.inf.br`
+- `LOCAWEB_PREVIEW_URL` opcional em Actions Variables, com o endereço SSL compartilhado informado pela Locaweb. Sem ele, o workflow usa `https://<FTP_USERNAME>.websiteseguro.com`
 - `APP_KEY` opcional. Se informado, deve ser uma chave estável com ao menos 32 caracteres
 - `LOCAWEB_DB_HOST` ou `DB_HOST`
 - `LOCAWEB_DB_DATABASE`, `DB_DATABASE` ou `DB_NAME`
@@ -27,11 +28,15 @@ Configure a conexão FTP, a URL pública e a conexão ao banco em GitHub Actions
 - `LOCAWEB_DB_PORT` ou `DB_PORT` opcional, padrão 3306
 - `CAMPAIGN_DELIVERY_ENABLED` opcional, padrão 0
 
-O `FTP_PATH` deve corresponder ao caminho presente em `APP_URL`. Por exemplo, se o destino FTP for `/public_html/publistation`, a URL deve incluir `/publistation`. O caminho padrão é `/public_html/publistation`. Se o projeto for publicado na raiz do domínio, defina `FTP_PATH=/public_html` e use a URL raiz correspondente.
+O publicador verifica o diretório configurado, a pasta inicial do login FTP e seu subdiretório `public_html`. Para cada candidato, cria um arquivo temporário sem dados sensíveis e confirma sua leitura pelo endereço SSL compartilhado. O arquivo é removido após a consulta. A publicação para se nenhum diretório corresponder ao endereço. Uma pasta informada ao executar o workflow manualmente é verificada sem alternativas.
+
+Antes de enviar credenciais, o publicador instala o `.htaccess` e verifica que os caminhos de ambiente e armazenamento não são acessíveis pela web. Em caso de falha, restaura o `.htaccess` anterior. O teste evita gravar o `.env` e backups em uma pasta pública sem proteção.
+
+Enquanto o DNS ou o certificado do domínio definitivo não estiver disponível, `APP_URL` usa o endereço SSL compartilhado. A cada publicação, o workflow verifica DNS e certificado do domínio definitivo e passa a usá-lo quando a conexão HTTPS é válida. Para efetivar a mudança depois da propagação, execute o workflow novamente. O teste HTTP verifica a aplicação e o banco no endereço compartilhado e no endereço selecionado.
 
 O banco precisa existir antes do primeiro deploy. A primeira chamada HTTP aplica migrações idempotentes. O workflow executa `/?health=1` depois do upload e falha se a aplicação não conseguir acessar o banco.
 
-O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. As Actions Variables são apropriadas para endereço, URL, caminho e nomes de usuário ou banco. `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets. O workflow normaliza `APP_URL` para HTTPS. `APP_KEY` pode ser configurada como Secret. Se ficar vazia, o publicador gera uma chave aleatória na primeira publicação e reutiliza a chave que está no `.env` protegido da Locaweb nos deploys seguintes.
+O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. As Actions Variables são apropriadas para endereço, URL, caminho e nomes de usuário ou banco. `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets. `APP_KEY` pode ser configurada como Secret. Se ficar vazia, o publicador gera uma chave aleatória na primeira publicação e reutiliza a chave que está no `.env` protegido da Locaweb nos deploys seguintes.
 
 O `.env` de produção é gerado temporariamente no runner a partir da configuração do Actions, fica fora do checkout e é enviado para o diretório de destino. O repositório mantém somente `.env.example`. A chave de aplicação permanece no `.env` protegido e é preservada entre publicações. `APP_DEBUG` permanece desligado. Campanhas começam desabilitadas, a menos que `CAMPAIGN_DELIVERY_ENABLED` esteja explicitamente configurado como `1`.
 
@@ -46,7 +51,7 @@ Mantenha envios desligados até configurar e testar o SMTP de cada hotel e o tok
 Configure o cron para chamar o worker por PHP CLI, por exemplo a cada minuto.
 
 ```text
-php /home/USUARIO/public_html/publistation/worker.php --limit=25 --municipal-limit=1
+php /CAMINHO/VERIFICADO/worker.php --limit=25 --municipal-limit=1
 ```
 
 O worker processa no máximo 100 entregas por execução, com 25 como padrão, e uma pesquisa municipal por ciclo. Pesquisas municipais usam cota da Brave Search API. Configure uma chave válida antes de enfileirar cidades. A execução pela web é recusada.

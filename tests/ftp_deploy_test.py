@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import sys
 import unittest
+import io
+import posixpath
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bin'))
 import ftp_deploy
@@ -37,6 +40,77 @@ class AppUrlTests(unittest.TestCase):
         for value in ['ftp://example.test/app', 'https://user@example.test/app', 'https://example.test/app?x=1', '']:
             with self.subTest(value=value), self.assertRaises(RuntimeError):
                 ftp_deploy.normalize_app_url(value)
+
+    def test_uses_preview_until_canonical_tls_is_available(self) -> None:
+        self.assertEqual(ftp_deploy.select_app_url('https://hotel.test', 'https://preview.test', lambda _: False), 'https://preview.test')
+        self.assertEqual(ftp_deploy.select_app_url('https://hotel.test', 'https://preview.test', lambda _: True), 'https://hotel.test')
+
+
+class FakeFtp:
+    def __init__(self) -> None:
+        self.current = '/home/hotel/'
+        self.directories = {'/', '/home', '/home/hotel', '/home/hotel/public_html', '/home/hotel/storage'}
+        self.files: dict[str, bytes] = {}
+
+    def pwd(self) -> str:
+        return self.current
+
+    def path(self, value: str) -> str:
+        return posixpath.normpath(posixpath.join(self.current, value))
+
+    def cwd(self, value: str) -> None:
+        path = self.path(value)
+        if path not in self.directories:
+            raise ftp_deploy.ftplib.error_perm('550 not found')
+        self.current = path + ('/' if path != '/' else '')
+
+    def mkd(self, value: str) -> None:
+        self.directories.add(self.path(value))
+
+    def storbinary(self, command: str, stream: io.BytesIO) -> None:
+        self.files[self.path(command.removeprefix('STOR '))] = stream.read()
+
+    def delete(self, value: str) -> None:
+        del self.files[self.path(value)]
+
+
+class DocumentRootTests(unittest.TestCase):
+    def test_discovers_only_a_directory_proven_by_https_and_restores_cwd(self) -> None:
+        ftp = FakeFtp()
+        def probe(_: FakeFtp, directory: str, preview: str) -> bool:
+            return directory == '/home/hotel/public_html/'
+        self.assertEqual(ftp_deploy.discover_document_root(ftp, '/wrong', 'https://preview.test', probe=probe), '/home/hotel/public_html/')
+        self.assertEqual(ftp.pwd(), '/home/hotel/')
+
+    def test_explicit_path_never_falls_back(self) -> None:
+        ftp = FakeFtp()
+        with self.assertRaises(RuntimeError):
+            ftp_deploy.discover_document_root(ftp, '/wrong', 'https://preview.test', explicit=True, probe=lambda *_: False)
+        self.assertEqual(ftp.pwd(), '/home/hotel/')
+
+    def test_probe_removes_temporary_files_after_success_or_failure(self) -> None:
+        ftp = FakeFtp()
+        def fetch(url: str) -> tuple[int, bytes]:
+            filename = url.rsplit('/', 1)[1]
+            return 200, ftp.files.get(ftp.path(filename), b'')
+        self.assertTrue(ftp_deploy.probe_document_root(ftp, '/home/hotel/', 'https://preview.test', fetch))
+        self.assertEqual(ftp.files, {})
+        with patch.object(ftp_deploy.time, 'sleep'):
+            self.assertFalse(ftp_deploy.probe_document_root(ftp, '/home/hotel/', 'https://preview.test', lambda _: (403, b'')))
+        self.assertEqual(ftp.files, {})
+
+    def test_private_path_check_fails_closed_and_cleans_up(self) -> None:
+        ftp = FakeFtp()
+        ftp_deploy.verify_private_paths(ftp, '/home/hotel/', 'https://preview.test', lambda _: (403, b''))
+        self.assertEqual(ftp.files, {})
+        with self.assertRaises(RuntimeError):
+            ftp_deploy.verify_private_paths(ftp, '/home/hotel/', 'https://preview.test', lambda _: (200, b'private-path-probe'))
+        self.assertEqual(ftp.files, {})
+
+    def test_rejects_invalid_remote_paths(self) -> None:
+        for path in ['relative', '/home/../other', '//server/path', '/home/user\nQUIT']:
+            with self.subTest(path=path), self.assertRaises(RuntimeError):
+                ftp_deploy.remote_directory(path)
 
 
 if __name__ == '__main__':
