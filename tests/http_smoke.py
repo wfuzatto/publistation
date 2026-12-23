@@ -52,10 +52,10 @@ public = request('/?' + query)
 privacy = request('/?privacy=' + tenant_slug)
 assert 'pedido enviado' in privacy and 'opcional' in privacy, 'Public privacy notice is missing the separate purposes'
 confirmed = request('/?' + query, {'_csrf': csrf(public), 'name': 'QA HTTP Request Only', 'email': 'request@http-smoke.test', 'phone': '', 'consent': '1', 'website': ''})
-assert 'Contato recebido' in confirmed, 'Public lead capture did not confirm'
+assert 'Contato recebido' in confirmed, 'Public lead capture did not confirm: '+repr(confirmed[:1600])
 public = request('/?' + query)
 confirmed = request('/?' + query, {'_csrf': csrf(public), 'name': 'QA HTTP Campaign Opt-in', 'email': 'optin@http-smoke.test', 'phone': '', 'consent': '1', 'marketing_consent': '1', 'website': ''})
-assert 'Contato recebido' in confirmed, 'Marketing opt-in lead capture did not confirm'
+assert 'Contato recebido' in confirmed, 'Marketing opt-in lead capture did not confirm: '+repr(confirmed[:1600])
 campaign_form = request('/?page=campaigns')
 request('/?page=campaigns', {'_csrf': csrf(campaign_form), 'action': 'save_campaign', 'name': 'HTTP smoke preview', 'channel': 'email', 'subject': 'Smoke', 'body': 'Test preview', 'template_name': '', 'template_language': 'pt_BR', 'scheduled_at': ''})
 campaigns = request('/?page=campaigns')

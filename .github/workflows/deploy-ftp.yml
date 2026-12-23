@@ -56,7 +56,7 @@ jobs:
           find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
           php tests/unit.php
           php tests/qa.php
-          php -S 127.0.0.1:8080 -t . >/tmp/publistation-php.log 2>&1 &
+          APP_DEBUG=1 php -S 127.0.0.1:8080 -t . >/tmp/publistation-php.log 2>&1 &
           server_pid=$!
           php -S 127.0.0.1:8086 tests/mock_brave.php >/tmp/publistation-brave-mock.log 2>&1 &
           brave_pid=$!
