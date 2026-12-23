@@ -14,7 +14,11 @@ def request(path: str, fields: dict[str, str] | None = None) -> str:
     data = urlencode(fields).encode() if fields is not None else None
     req = Request(base + path, data=data, headers={'Content-Type': 'application/x-www-form-urlencoded'} if data else {})
     with opener.open(req, timeout=10) as response:
-        body = response.read().decode('utf-8')
+        raw = response.read()
+        try:
+            body = raw.decode('utf-8')
+        except UnicodeDecodeError as exc:
+            raise AssertionError(f'Non-UTF-8 response at {path}: {raw[:80].hex()} headers={dict(response.headers)}') from exc
         assert response.status == 200, f'HTTP {response.status} at {path}'
         assert 'Warning:' not in body and 'Fatal error' not in body, f'PHP error at {path}'
         return body
