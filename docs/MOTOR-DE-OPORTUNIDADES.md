@@ -108,7 +108,7 @@ A integração com motor de reservas ou PMS é gradual. O piloto pode receber ar
 Para cada reserva comparável, calcular os dias entre confirmação e check-in. Escolher um quantil da distribuição histórica, apresentando o período, a amostra e a categoria de comparação.
 
 - Início da campanha = check-in candidato − quantil escolhido do booking window.
-- Data de prontidão = início da campanha − prazo de estoque + preço + conteúdo + aprovação + testes.
+- Data de prontidão = início da campanha − prazo total de preparação, considerando dependências entre estoque, preço, conteúdo, aprovação e testes.
 - A cadência de revisão acompanha ritmo de reservas e estoque. Interromper quando a meta for alcançada, acabar a disponibilidade ou a margem cair abaixo do limite.
 
 No exemplo, o percentil 75 de antecedência é 28 dias. Para check-in em 23/01/2027, o início calculado é 26/12/2026. Com sete dias para preparar a oferta, ela ficaria pronta até 19/12/2026. Isso usa uma distribuição hipotética do hotel, não uma regra universal. O percentil orienta quando publicar com base no comportamento passado. Ele não prova que todas as pessoas alcançadas reservariam por causa da campanha.
