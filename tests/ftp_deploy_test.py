@@ -12,6 +12,12 @@ import ftp_deploy
 
 
 class RuntimeKeyTests(unittest.TestCase):
+    def test_worker_token_is_stable_and_scoped(self) -> None:
+        self.assertEqual(ftp_deploy.worker_token('qa-password'), ftp_deploy.worker_token('qa-password'))
+        self.assertNotEqual(ftp_deploy.worker_token('qa-password'), ftp_deploy.worker_token('other-password'))
+        with self.assertRaises(RuntimeError):
+            ftp_deploy.worker_token('')
+
     def test_reuses_existing_key_when_actions_does_not_supply_one(self) -> None:
         old_key = 'c' * 64
         result = ftp_deploy.with_stable_app_key(b'APP_KEY=""\nAPP_URL="https://example.test"\n', f'APP_KEY="{old_key}"\n'.encode())

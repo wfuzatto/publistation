@@ -10,10 +10,10 @@ flowchart LR
   Hospede[Landing page pública] --> Web
   Web --> DB[(MariaDB ou MySQL)]
   Web --> Search[Brave Search]
-  Web --> Geo[OpenStreetMap Overpass]
+  Web --> Geo[Cadastro municipal local]
   Web --> Calendar[BrasilAPI]
   Web --> AI[OpenAI opcional]
-  Cron[cron da Locaweb] --> Worker[worker.php]
+  Cron[GitHub Actions agendado ou cron CLI] --> Worker[Processador de filas]
   Worker --> SearchJobs[Fila de feriados municipais]
   Worker --> Email[SMTP do hotel]
   Worker --> WhatsApp[ZapAPI]
@@ -29,10 +29,10 @@ O login pede o slug do espaço e o e-mail. E-mails podem existir em mais de um t
 ## Pipeline de oportunidades
 
 1. O hotel define cidade, UF, coordenadas e raio de busca.
-2. O adaptador Overpass consulta locais `city`, `town` e `village`, calcula distância geodésica e salva coordenadas e população quando disponível.
-3. O calendário nacional consulta BrasilAPI por ano e UF. Se a conexão falhar, usa o calendário local de feriados móveis e datas hoteleiras.
+2. O cadastro municipal local fornece código IBGE, UF, coordenadas e população do Censo 2022 quando disponível. O motor calcula a distância Haversine e salva os municípios no raio.
+3. O calendário nacional consulta BrasilAPI por ano. Se a conexão falhar, usa o calendário local de feriados nacionais e datas hoteleiras.
 4. O proprietário, gestor ou marketing pode enfileirar todas as cidades com UF conhecida para determinado ano. O job fica isolado por tenant, cidade e ano.
-5. O cron processa a fila, uma pesquisa municipal por execução por padrão, usando a Brave Search API. A busca individual também pode ser executada imediatamente.
+5. O processador usa a Brave Search API para uma pesquisa municipal por execução. A automação opcional atualiza o catálogo a cada 30 dias, prioriza cidades por distância, população e histórico e agenda o cálculo diariamente. A busca individual também pode ser executada imediatamente.
 6. Datas reconhecidas em título e resumo viram candidatas com URL e trecho de origem. Todas começam como `needs_review`. Falhas ficam registradas para consulta e nova tentativa.
 7. Uma pessoa confere a fonte e altera a revisão. O motor somente considera eventos da cidade correspondente.
 8. O radar calcula data de início, score e justificativa por cidade e evento. O score publicado é uma regra explicável, não uma previsão estatística.
@@ -43,17 +43,17 @@ O baseline atual é 28 dias para evento municipal, 35 dias para nacional e 45 di
 
 O fator 1,25 cria uma janela de preparação anterior ao padrão observado de compra. O fator pode ser calibrado depois com resultados de campanha por hotel. Menos de três reservas mantém o baseline e a justificativa mostra que o histórico ainda é insuficiente.
 
-O score soma proximidade até 250 km, peso por tipo de evento, confiança da fonte e um bônus de população limitado. Fonte municipal aprovada recebe confiança maior. Candidatos sem validação recebem pontuação menor. A interface expõe a justificativa em cada linha.
+O score soma proximidade até 250 km, peso por tipo de evento, confiança da fonte, população, histórico de reservas por origem e possibilidade de emenda. Fonte municipal aprovada recebe confiança maior. Candidatos sem validação recebem pontuação menor. A interface expõe a justificativa em cada linha.
 
 ## Integrações e limites
 
 ### Geografia
 
-A consulta usa Overpass em `https://overpass-api.de/api/interpreter`. O serviço público está sujeito a limites e disponibilidade. O cadastro manual de cidades continua disponível. Coordenadas ausentes impedem a busca automática.
+O cadastro incluído reúne municípios e população do IBGE com coordenadas de uma fonte MIT identificada em `data/README.md`. A distância é em linha reta. O cadastro manual continua disponível. Coordenadas ausentes impedem a busca automática.
 
 ### Calendário
 
-BrasilAPI fornece calendário nacional e regional quando disponível. O fallback local não pretende substituir portaria ou legislação publicada. A plataforma guarda eventos municipais informados pelo hotel ou encontrados em busca. Resultados de busca são sinais para revisão, não certificação legal.
+BrasilAPI fornece calendário nacional quando disponível. O fallback local não pretende substituir portaria ou legislação publicada. A plataforma guarda eventos municipais informados pelo hotel ou encontrados em busca. Resultados de busca são sinais para revisão, não certificação legal.
 
 ### WhatsApp
 
@@ -89,5 +89,5 @@ Esta primeira entrega não mede abertura de e-mail, clique individual, cancelame
 
 - [BrasilAPI — feriados nacionais por ano e UF](https://brasilapi.com.br/docs#tag/Feriados-Nacionais)
 - [Brave Search API — endpoint Web Search](https://api-dashboard.search.brave.com/api-reference/web/search/get)
-- [OpenStreetMap — Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
+- [IBGE — API de localidades](https://servicodados.ibge.gov.br/api/docs/localidades)
 - [ZapAPI V2 — contrato do repositório whatsapp_gateway](https://github.com/wfuzatto/whatsapp_gateway/blob/main/docs/whatsapp_API.md)

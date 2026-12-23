@@ -5,9 +5,9 @@ Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A a
 ## Funcionalidades implementadas
 
 - Cadastro inicial e autoatendimento para criar novos espaços de hotel, gestão de equipe com perfis e separação de registros por tenant. Senhas de equipe obrigam troca no primeiro login.
-- Hotel, coordenadas, raio configurável e descoberta de localidades próximas usando OpenStreetMap Overpass.
+- Hotel, coordenadas, raio configurável e descoberta local de municípios com códigos IBGE, coordenadas de referência e população do Censo 2022.
 - Radar de oportunidades com feriados nacionais consultados na BrasilAPI e calendário local de contingência, datas de interesse hoteleiro, eventos municipais e sinal explicável de possível emenda de terça ou quinta-feira.
-- Fila automática para pesquisar feriados municipais de todas as cidades com UF conhecida no raio. O cron processa as pesquisas e guarda URL/trecho como candidatos pendentes de revisão. A busca individual continua disponível.
+- Automação optativa para pesquisar feriados municipais das cidades priorizadas no raio, com limite configurável. O cron processa as pesquisas e guarda URL/trecho como candidatos pendentes de revisão. A busca individual continua disponível.
 - Antecedência de campanha calculada por categoria e distância, com score e justificativa para cada oportunidade.
 - CRM com cidade de origem opcional, UTMs, autorização de contato, descadastro e etapas do funil. Reservas atribuídas alimentam o sinal de cidades com histórico conhecido.
 - Landing pages públicas de captura com consentimento separado para responder ao pedido e para receber marketing, aviso de privacidade, honeypot básico e registro de visitas/conversões.
@@ -27,15 +27,15 @@ PHP precisa das extensões `pdo_mysql`, `curl`, `mbstring`, `openssl` e `iconv`.
 
 ## Configuração por hotel
 
-Em **Configurações**, informe coordenadas e raio. A descoberta geográfica consulta Overpass. A busca de feriados municipais requer uma chave da Brave Search API. E-mail, WhatsApp, IA, Brave Search e aviso de privacidade são configurados por tenant, e os valores são cifrados com AES-256-GCM usando `APP_KEY`.
+Em **Configurações**, informe coordenadas e raio. A descoberta geográfica usa o cadastro municipal incluído no projeto, sem depender de uma API em tempo real. A busca de feriados municipais requer uma chave da Brave Search API. E-mail, WhatsApp, IA, Brave Search e aviso de privacidade são configurados por tenant, e os valores são cifrados com AES-256-GCM usando `APP_KEY`.
 
-No radar, a busca municipal apenas sugere datas. A equipe deve conferir a lei municipal ou a página oficial antes de marcar o candidato como confirmado. A BrasilAPI alimenta feriados nacionais e estaduais quando está acessível. O calendário calculado localmente serve como contingência e inclui os principais feriados móveis e datas hoteleiras.
+No radar, a busca municipal apenas sugere datas. A equipe deve conferir a lei municipal ou a página oficial antes de marcar o candidato como confirmado. A BrasilAPI alimenta feriados nacionais quando está acessível. O calendário calculado localmente serve como contingência e inclui os principais feriados móveis e datas hoteleiras.
 
 ## Campanhas e worker
 
 `CAMPAIGN_DELIVERY_ENABLED=0` mantém as campanhas em modo de prévia. Para habilitar envios, configure SMTP ou `MAIL_FROM`, credenciais ZapAPI por tenant e modelos Meta aprovados, e só então altere o indicador do ambiente para `1`.
 
-Agende `php /caminho/para/publistation/worker.php --limit=25 --municipal-limit=1` no cron da hospedagem. Cada execução processa até 100 entregas e uma pesquisa municipal, por padrão. E-mail usa SMTP autenticado quando `SMTP_HOST` estiver configurado e `mail()` como contingência. WhatsApp usa `/v1/messages`, `Idempotency-Key` estável por lead e componentes JSON opcionais para variáveis de cabeçalho, corpo e botões. O estado `submitted` significa que a ZapAPI aceitou o job, não que a Meta confirmou a entrega.
+O workflow `Process PubliStation queues` chama o worker HTTPS autenticado a cada 15 minutos. Para operação local ou agendamento próprio, use `php /caminho/para/publistation/worker.php --limit=25 --municipal-limit=1`. O processador limita entregas a 100 por execução e executa uma pesquisa municipal por padrão. E-mail usa SMTP autenticado quando `SMTP_HOST` estiver configurado e `mail()` como contingência. WhatsApp usa `/v1/messages`, `Idempotency-Key` estável por lead e componentes JSON opcionais para variáveis de cabeçalho, corpo e botões. O estado `submitted` indica que a ZapAPI aceitou o job. A confirmação da Meta exige integração adicional.
 
 As campanhas usam somente opt-in explícito de marketing. O consentimento para responder a um pedido não habilita campanhas. A inscrição pode ser cancelada pelo link público de preferências ou pela equipe no CRM. Para WhatsApp, configure um template aprovado com instrução clara de opt-out e registre pedidos de saída no CRM. O processamento automático de respostas `SAIR` ainda não está incluído.
 

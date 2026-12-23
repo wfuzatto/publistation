@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ftplib
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -21,15 +22,26 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_FILES = [
     Path(".htaccess"),
+    Path("storage/.htaccess"),
+    Path("data/municipalities.csv"),
+    Path("data/LICENSE-municipalities.txt"),
     Path("app/bootstrap.php"),
     Path("app/campaigns.php"),
     Path("app/opportunity.php"),
+    Path("app/worker.php"),
     Path("app/pages.php"),
     Path("app/public_landing.php"),
     Path("assets/app.css"),
     Path("worker.php"),
+    Path("cron.php"),
     Path("index.php"),
 ]
+
+
+def worker_token(ftp_password: str) -> str:
+    if not ftp_password:
+        raise RuntimeError("FTP_PASSWORD is required to derive the worker token.")
+    return hmac.new(ftp_password.encode("utf-8"), b"publistation-worker-v1", hashlib.sha256).hexdigest()
 
 
 def release_files(runtime_env: str | None) -> dict[str, bytes]:
@@ -248,7 +260,8 @@ def verify_private_paths(ftp: ftplib.FTP, target: str, preview: str, fetch=publi
         for name in markers:
             status, _ = fetch(preview + "/" + name)
             if status not in (403, 404):
-                raise RuntimeError("The web server did not deny access to protected runtime paths.")
+                kind = "environment" if name.startswith(".env") else "storage"
+                raise RuntimeError(f"Protected {kind} path returned HTTP {status}; access must be denied before transferring private files.")
     finally:
         for name in uploaded:
             ftp.delete(target + name)
@@ -290,22 +303,25 @@ def publish(files: dict[str, bytes]) -> None:
             if existing is not None:
                 backups[relative] = existing
 
-        def restore_htaccess() -> None:
-            if ".htaccess" in backups:
-                upload_verified(ftp, target + ".htaccess", backups[".htaccess"])
-            else:
-                try:
-                    ftp.delete(target + ".htaccess")
-                except ftplib.error_perm as exc:
-                    if not str(exc).startswith("550"):
-                        raise
+        def restore_access_rules() -> None:
+            for relative in ("storage/.htaccess", ".htaccess"):
+                if relative in backups:
+                    upload_verified(ftp, target + relative, backups[relative])
+                else:
+                    try:
+                        ftp.delete(target + relative)
+                    except ftplib.error_perm as exc:
+                        if not str(exc).startswith("550"):
+                            raise
 
         # Install and verify access rules before writing any secrets or backups under the web root.
         try:
             upload_verified(ftp, target + ".htaccess", files[".htaccess"])
+            ensure_remote_directory(ftp, target + "storage/")
+            upload_verified(ftp, target + "storage/.htaccess", files["storage/.htaccess"])
             verify_private_paths(ftp, target, preview)
         except Exception:
-            restore_htaccess()
+            restore_access_rules()
             raise
 
         # Back up only paths this release replaces. Leave unrelated site files untouched.
@@ -319,14 +335,14 @@ def publish(files: dict[str, bytes]) -> None:
                         ensure_remote_directory(ftp, remote_parent)
                     upload_verified(ftp, backup + relative, content)
         except Exception:
-            restore_htaccess()
+            restore_access_rules()
             raise
 
         touched: list[str] = []
         try:
             for relative, content in files.items():
-                if relative == ".htaccess":
-                    print("Uploaded and verified .htaccess")
+                if relative in (".htaccess", "storage/.htaccess"):
+                    print(f"Uploaded and verified {relative}")
                     continue
                 parent = str(PurePosixPath(relative).parent)
                 if parent != ".":
@@ -350,7 +366,7 @@ def publish(files: dict[str, bytes]) -> None:
                     rollback_failed = True
             if rollback_failed:
                 raise RuntimeError("Deployment failed and rollback was incomplete. Access protections remain installed. Restore the verified backup.") from exc
-            restore_htaccess()
+            restore_access_rules()
             raise
         print("Plain FTP deployment completed to the verified document root.")
     finally:

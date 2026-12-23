@@ -5,6 +5,7 @@ import json
 import os
 import re
 from urllib.parse import urlencode
+from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 base = os.environ.get('PUBLISTATION_BASE_URL', 'http://127.0.0.1:8080').rstrip('/')
@@ -33,6 +34,11 @@ def csrf(body: str) -> str:
 
 health = json.loads(request('/?health=1'))
 assert health.get('ok') is True, 'Health endpoint failed'
+try:
+    request('/cron.php')
+    raise AssertionError('Unauthenticated worker endpoint was accessible')
+except HTTPError as exc:
+    assert exc.code == 404, 'Worker endpoint did not reject unauthenticated access'
 probe = json.loads(request('/tests/request_probe.php?landing=probe/route', {'landing': 'post/route'}))
 assert probe.get('method') == 'POST' and probe.get('get', {}).get('landing') == 'probe/route' and probe.get('post', {}).get('landing') == 'post/route', 'PHP built-in server did not preserve query and POST variables'
 setup = request('/?page=setup')
@@ -102,6 +108,14 @@ assert 'oportunidades recalculadas' in generated, 'Opportunity engine did not re
 opportunities = request('/?page=opportunities')
 assert 'QA origin ranking date' in opportunities and '1 reservas atribuídas com origem nesta cidade nos últimos 24 meses' in opportunities, 'Opportunity rationale did not use attributed booking history by origin city'
 assert 'Possível emenda na sexta-feira' in opportunities and '5 de 5 pontos de janela' in opportunities, 'Opportunity engine did not identify a potential long weekend bridge'
+settings = request('/?page=settings')
+configured = request('/?page=settings', {'_csrf': csrf(settings), 'action': 'save_hotel', 'hotel_name': 'QA Hotel', 'city': 'São Paulo', 'state': 'SP', 'latitude': '-23.5505', 'longitude': '-46.6333', 'radius_km': '30'})
+assert 'Dados do hotel e raio salvos' in configured, 'Hotel coordinates were not saved'
+opportunities = request('/?page=opportunities')
+enabled = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'action': 'save_automation', 'automation_enabled': '1', 'max_cities': '10'})
+assert 'Agendamento do radar salvo' in enabled and 'Ativo' in enabled, 'Radar automation could not be enabled'
+disabled = request('/?page=opportunities', {'_csrf': csrf(enabled), 'action': 'save_automation', 'max_cities': '10'})
+assert 'Desativado' in disabled, 'Radar automation could not be disabled'
 request('/', {'_csrf': csrf(dashboard), 'action': 'logout'})
 registration = request('/?page=register')
 assert 'Prepare seu espaço' in registration, 'Multi-tenant signup page missing'

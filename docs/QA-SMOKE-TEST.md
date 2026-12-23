@@ -20,7 +20,7 @@ python tests\http_smoke.py
 2. Crie o primeiro tenant, hotel e proprietário. Copie o slug do espaço mostrado após a instalação.
 3. Entre novamente e abra Visão geral, Radar, Leads, Campanhas, Landing pages, Funil, Configurações e Rastreabilidade. Nenhuma página deve exibir erro de PHP.
 4. Crie um acesso de equipe, entre com a senha inicial, confirme a troca obrigatória e valide as permissões do novo perfil.
-5. Configure coordenadas e raio. Consulte cidades próximas ou adicione uma cidade manualmente.
+5. Configure coordenadas e raio. Descubra municípios no cadastro local ou adicione uma cidade manualmente. Ative a automação com uma chave Brave e confira a última execução do processador.
 6. Gere oportunidades e confirme as datas, cidades, score, antecedência e justificativa.
 7. Pesquise feriados municipais. Confira que os resultados começam pendentes, abrem a fonte e só entram como validados após revisão.
 8. Enfileire as cidades para busca municipal. Confirme o estado da fila e que o cron converte respostas em candidatos pendentes.

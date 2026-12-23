@@ -6,5 +6,5 @@ DirectoryIndex index.php
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteRule ^\.git/ - [F,L,NC]
-  RewriteRule ^(app|database|docs|tests|storage)/ - [F,L,NC]
+  RewriteRule ^(app|bin|data|database|docs|tests|storage)/ - [F,L,NC]
 </IfModule>

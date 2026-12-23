@@ -150,11 +150,15 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import sys
           from pathlib import Path
+          sys.path.insert(0, str(Path.cwd() / 'bin'))
+          from ftp_deploy import worker_token
           values = {
               'APP_NAME': 'PubliStation',
               'APP_URL': os.environ['APP_URL'],
               'APP_KEY': os.environ['APP_KEY'],
+              'WORKER_TOKEN': worker_token(os.environ['FTP_PASSWORD']),
               'APP_TIMEZONE': 'America/Sao_Paulo',
               'APP_DEBUG': '0',
               'DB_HOST': os.environ['LOCAWEB_DB_HOST'],
@@ -176,7 +180,7 @@ jobs:
         run: |
           for base in "$LOCAWEB_PREVIEW_URL" "$APP_URL"; do
             response=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 8 --retry-delay 5 --retry-connrefused "${base%/}/?health=1")
-            printf '%s' "$response" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("ok") is True and data.get("app")=="PubliStation" and data.get("schema",0)>=6, "Invalid deployed health response"'
+            printf '%s' "$response" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("ok") is True and data.get("app")=="PubliStation" and data.get("schema",0)>=9, "Invalid deployed health response"'
             html=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "${base%/}/")
             [[ "$html" == *PubliStation* ]] || { echo 'The application page did not render.' >&2; exit 1; }
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --proto '=https' "${base%/}/.env")

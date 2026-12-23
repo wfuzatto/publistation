@@ -1,0 +1,25 @@
+name: Process PubliStation queues
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publistation-remote-worker
+  cancel-in-progress: false
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Invoke authenticated HTTPS worker
+        env:
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          WORKER_URL: ${{ vars.LOCAWEB_PREVIEW_URL || format('https://{0}.websiteseguro.com', secrets.FTP_USERNAME || vars.FTP_USERNAME) }}
+        run: python3 bin/run_remote_worker.py

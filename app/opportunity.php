@@ -2,8 +2,11 @@
 declare(strict_types=1);
 
 function computus_easter(int $year): DateTimeImmutable {
-    $date=new DateTimeImmutable(sprintf('%04d-03-21',$year),new DateTimeZone('America/Sao_Paulo'));
-    return $date->modify('+'.easter_days($year).' days')->setTime(0,0);
+    $a=$year%19; $b=intdiv($year,100); $c=$year%100; $d=intdiv($b,4); $e=$b%4;
+    $f=intdiv($b+8,25); $g=intdiv($b-$f+1,3); $h=(19*$a+$b-$d-$g+15)%30;
+    $i=intdiv($c,4); $k=$c%4; $l=(32+2*$e+2*$i-$h-$k)%7;
+    $m=intdiv($a+11*$h+22*$l,451); $n=$h+$l-7*$m+114;
+    return date_at($year,intdiv($n,31),($n%31)+1);
 }
 function date_at(int $year, int $month, int $day): DateTimeImmutable { return new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day)); }
 function nth_weekday(int $year, int $month, int $weekday, int $nth): DateTimeImmutable {
@@ -13,7 +16,7 @@ function annual_events(int $year): array {
     $e=computus_easter($year); $events=[];
     $add=static function(string $name, DateTimeImmutable $date, string $category='national') use (&$events): void { $events[]=['name'=>$name,'date'=>$date->format('Y-m-d'),'category'=>$category]; };
     foreach ([[1,1,'Confraternização Universal'],[4,21,'Tiradentes'],[5,1,'Dia do Trabalho'],[9,7,'Independência do Brasil'],[10,12,'Nossa Senhora Aparecida'],[11,2,'Finados'],[11,15,'Proclamação da República'],[11,20,'Dia da Consciência Negra'],[12,25,'Natal']] as [$m,$d,$name]) $add($name,date_at($year,$m,$d));
-    $add('Carnaval',$e->modify('-47 days'),'hotel'); $add('Sexta-feira Santa',$e->modify('-2 days'),'national'); $add('Páscoa',$e,'hotel'); $add('Corpus Christi',$e->modify('+60 days'),'national');
+    $add('Carnaval',$e->modify('-47 days'),'hotel'); $add('Sexta-feira Santa',$e->modify('-2 days'),'hotel'); $add('Páscoa',$e,'hotel'); $add('Corpus Christi',$e->modify('+60 days'),'hotel');
     $add('Dia das Mães',nth_weekday($year,5,0,2),'hotel'); $add('Dia dos Namorados',date_at($year,6,12),'hotel'); $add('Férias de julho',date_at($year,7,10),'hotel'); $add('Dia das Crianças',date_at($year,10,12),'hotel'); $add('Réveillon',date_at($year,12,31),'hotel');
     return $events;
 }
@@ -59,17 +62,36 @@ function search_municipal_holidays(string $apiKey,string $city,string $state,int
     }
     return array_values($candidates);
 }
-function enqueue_municipal_searches(int $tenant,int $hotelId,int $year): int {
+function booking_origin_counts(int $tenant): array {
+    $q=db()->prepare("SELECT l.origin_city,COUNT(*) booking_count FROM bookings b JOIN leads l ON l.id=b.lead_id AND l.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.created_at>=DATE_SUB(NOW(),INTERVAL 24 MONTH) AND l.origin_city IS NOT NULL AND TRIM(l.origin_city)<>'' GROUP BY l.origin_city");
+    $q->execute([$tenant]); $counts=[];
+    foreach($q->fetchAll() as $row) { $key=normalized_city_key((string)$row['origin_city']); if($key!=='') $counts[$key]=($counts[$key]??0)+(int)$row['booking_count']; }
+    return $counts;
+}
+function prioritize_cities(array $cities,array $history,?int $limit): array {
+    if($limit===null) return $cities;
+    usort($cities,static function(array $a,array $b) use($history): int {
+        $score=static fn(array $c): int => score_opportunity('municipal',(float)$c['distance_km'],'needs_review',isset($c['population'])?(int)$c['population']:null,$history[normalized_city_key($c['name'])]??null);
+        return ($score($b)<=>$score($a)) ?: ((float)$a['distance_km']<=>(float)$b['distance_km']);
+    });
+    return array_slice($cities,0,max(1,min(500,$limit)));
+}
+function enqueue_municipal_searches(int $tenant,int $hotelId,int $year,?int $maxCities=null,?int $refreshDays=null): int {
     $nowYear=(int)date('Y'); if($year<$nowYear||$year>$nowYear+2) throw new RuntimeException('O ano da pesquisa deve estar entre este ano e os próximos dois.');
     $pdo=db(); $hotel=$pdo->prepare('SELECT radius_km FROM hotels WHERE tenant_id=? AND id=?'); $hotel->execute([$tenant,$hotelId]); $radius=$hotel->fetchColumn(); if($radius===false) throw new RuntimeException('Hotel não encontrado para este espaço.');
-    $q=$pdo->prepare("SELECT id,name,state FROM cities WHERE tenant_id=? AND hotel_id=? AND state<>'??' AND distance_km<=? ORDER BY distance_km"); $q->execute([$tenant,$hotelId,(int)$radius]); $cities=$q->fetchAll();
+    $q=$pdo->prepare("SELECT id,name,state,distance_km,population FROM cities WHERE tenant_id=? AND hotel_id=? AND state<>'??' AND distance_km<=? ORDER BY distance_km"); $q->execute([$tenant,$hotelId,(int)$radius]); $cities=$q->fetchAll();
     if(!$cities) throw new RuntimeException('Não há cidades com UF identificada no raio. Revise ou adicione cidades manualmente.');
-    $insert=$pdo->prepare("INSERT INTO municipal_search_jobs(tenant_id,hotel_id,city_id,city_name,state,target_year,status) VALUES(?,?,?,?,?,?,'queued') ON DUPLICATE KEY UPDATE status=IF(status='failed','queued',status),last_error=IF(status='failed',NULL,last_error),queued_at=IF(status='failed',NOW(),queued_at)");
-    foreach($cities as $city) $insert->execute([$tenant,$hotelId,(int)$city['id'],$city['name'],$city['state'],$year]);
+    if($maxCities!==null) $cities=prioritize_cities($cities,booking_origin_counts($tenant),$maxCities);
+    $origin=$refreshDays===null?'manual':'automation';
+    $insert=$pdo->prepare("INSERT INTO municipal_search_jobs(tenant_id,hotel_id,city_id,city_name,state,target_year,origin,status) VALUES(?,?,?,?,?,?,?,'queued') ON DUPLICATE KEY UPDATE city_name=VALUES(city_name),state=VALUES(state),queued_at=IF(status='cancelled',NOW(),queued_at),attempts=IF(status='cancelled',0,attempts),origin=IF(VALUES(origin)='manual', 'manual',origin),status=IF(status='cancelled','queued',status)");
+    $stale=$refreshDays===null?"status='failed'":"(status='failed' AND (completed_at IS NULL OR completed_at<DATE_SUB(NOW(),INTERVAL 1 DAY))) OR (status='completed' AND completed_at<DATE_SUB(NOW(),INTERVAL ".max(1,min(365,$refreshDays))." DAY))";
+    $retry=$pdo->prepare("UPDATE municipal_search_jobs SET status='queued',attempts=0,last_error=NULL,claimed_at=NULL,completed_at=NULL,queued_at=NOW() WHERE tenant_id=? AND hotel_id=? AND city_id=? AND target_year=? AND ($stale)");
+    foreach($cities as $city) { $insert->execute([$tenant,$hotelId,(int)$city['id'],$city['name'],$city['state'],$year,$origin]); $retry->execute([$tenant,$hotelId,(int)$city['id'],$year]); }
     $pending=$pdo->prepare("SELECT COUNT(*) FROM municipal_search_jobs WHERE tenant_id=? AND hotel_id=? AND target_year=? AND status IN ('queued','processing')"); $pending->execute([$tenant,$hotelId,$year]); return (int)$pending->fetchColumn();
 }
 function run_municipal_search_worker(int $limit=1): array {
     $limit=max(1,min(10,$limit)); $pdo=db(); $pdo->exec("UPDATE municipal_search_jobs SET status='queued',claimed_at=NULL WHERE status='processing' AND claimed_at<DATE_SUB(NOW(),INTERVAL 20 MINUTE)");
+    $pdo->exec("UPDATE municipal_search_jobs j LEFT JOIN opportunity_automation a ON a.tenant_id=j.tenant_id SET j.status='cancelled' WHERE j.status='queued' AND j.origin='automation' AND COALESCE(a.enabled,0)=0");
     $q=$pdo->query("SELECT id,tenant_id,hotel_id,city_id,city_name,state,target_year FROM municipal_search_jobs WHERE status='queued' ORDER BY queued_at,id LIMIT ".$limit); $jobs=$q->fetchAll(); $completed=0;$failed=0;$candidatesTotal=0;
     foreach($jobs as $job) {
         $claim=$pdo->prepare("UPDATE municipal_search_jobs SET status='processing',claimed_at=NOW(),attempts=attempts+1 WHERE id=? AND status='queued'"); $claim->execute([$job['id']]); if($claim->rowCount()!==1) continue;
@@ -78,7 +100,7 @@ function run_municipal_search_worker(int $limit=1): array {
             $check=$pdo->prepare('SELECT id FROM events WHERE tenant_id=? AND hotel_id=? AND city_name=? AND event_date=? AND source_url=?');
             $insert=$pdo->prepare("INSERT INTO events(tenant_id,hotel_id,city_name,state,event_date,name,category,source_url,verification,source_snippet,discovery_query) VALUES(?,?,?,?,?,?,'municipal',?,'needs_review',?,?)"); $added=0;
             foreach($candidates as $candidate) { $check->execute([$job['tenant_id'],$job['hotel_id'],$job['city_name'],$candidate['date'],$candidate['url']]); if($check->fetchColumn()) continue; $insert->execute([$job['tenant_id'],$job['hotel_id'],$job['city_name'],$job['state'],$candidate['date'],$candidate['name'],$candidate['url'],$candidate['snippet'],'feriados municipais '.$job['city_name'].' '.$job['state'].' '.$job['target_year']]); $added++; }
-            $done=$pdo->prepare("UPDATE municipal_search_jobs SET status='completed',last_error=NULL,claimed_at=NULL,completed_at=NOW() WHERE id=? AND tenant_id=?"); $done->execute([$job['id'],$job['tenant_id']]); $completed++;$candidatesTotal+=$added;
+            $done=$pdo->prepare("UPDATE municipal_search_jobs SET status='completed',last_error=NULL,claimed_at=NULL,completed_at=NOW() WHERE id=? AND tenant_id=?"); $done->execute([$job['id'],$job['tenant_id']]); if($added>0) mark_opportunities_dirty((int)$job['tenant_id']); $completed++;$candidatesTotal+=$added;
         } catch(Throwable $e) {
             $fail=$pdo->prepare("UPDATE municipal_search_jobs SET status='failed',last_error=?,claimed_at=NULL,completed_at=NOW() WHERE id=? AND tenant_id=?"); $fail->execute([mb_substr($e->getMessage(),0,300),$job['id'],$job['tenant_id']]); $failed++;
         }
@@ -125,12 +147,12 @@ function score_opportunity(string $category, float $distance, string $verificati
     $history=origin_booking_points($originBookings);
     return min(100,$distanceScore+$eventScore+$confidence+$market+$history+max(0,min(5,$weekendPoints)));
 }
-function generate_opportunities(int $tenant, int $hotelId): int {
+function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null): int {
     $pdo=db(); $q=$pdo->prepare('SELECT * FROM hotels WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$hotelId]); $hotel=$q->fetch(); if(!$hotel) return 0;
     $cities=$pdo->prepare('SELECT * FROM cities WHERE tenant_id=? AND hotel_id=? ORDER BY distance_km'); $cities->execute([$tenant,$hotelId]); $cityRows=$cities->fetchAll();
     if(!$cityRows) $cityRows=[['name'=>$hotel['city'],'state'=>$hotel['state'],'distance_km'=>0,'population'=>null]];
-    $bookingHistory=[]; $historyQuery=$pdo->prepare('SELECT l.origin_city,COUNT(*) booking_count FROM bookings b JOIN leads l ON l.id=b.lead_id AND l.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.created_at>=DATE_SUB(NOW(),INTERVAL 24 MONTH) AND l.origin_city IS NOT NULL AND TRIM(l.origin_city)<>\'\' GROUP BY l.origin_city'); $historyQuery->execute([$tenant]);
-    foreach($historyQuery->fetchAll() as $historyRow) { $key=normalized_city_key((string)$historyRow['origin_city']); if($key!=='') $bookingHistory[$key]=($bookingHistory[$key]??0)+(int)$historyRow['booking_count']; }
+    $bookingHistory=booking_origin_counts($tenant);
+    $cityRows=prioritize_cities($cityRows,$bookingHistory,$maxCities);
     $from=new DateTimeImmutable('today'); $to=$from->modify('+15 months'); $events=[]; $observedMedian=observed_booking_median($tenant);
     for($y=(int)$from->format('Y');$y<=(int)$to->format('Y');$y++) foreach(national_calendar_events($y,(string)$hotel['state']) as $event) {
         $d=new DateTimeImmutable($event['date']); if($d >= $from && $d <= $to) $events[]=$event;
@@ -138,11 +160,13 @@ function generate_opportunities(int $tenant, int $hotelId): int {
     $q=$pdo->prepare("SELECT id,city_name,state,event_date,name,category,verification FROM events WHERE tenant_id=? AND hotel_id=? AND event_date BETWEEN ? AND ?");
     $q->execute([$tenant,$hotelId,$from->format('Y-m-d'),$to->format('Y-m-d')]);
     foreach($q->fetchAll() as $ev) $events[]=['id'=>(int)$ev['id'],'city'=>$ev['city_name'] ?: $hotel['city'],'state'=>$ev['state'] ?: $hotel['state'],'name'=>$ev['name'],'date'=>$ev['event_date'],'category'=>$ev['category'],'verification'=>$ev['verification']];
+    $ownTransaction=!$pdo->inTransaction(); if($ownTransaction) $pdo->beginTransaction();
+    try {
     $del=$pdo->prepare("DELETE FROM opportunities WHERE tenant_id=? AND hotel_id=? AND status='suggested'"); $del->execute([$tenant,$hotelId]);
     $insert=$pdo->prepare('INSERT INTO opportunities(tenant_id,hotel_id,event_id,city_name,state,event_name,event_date,distance_km,score,campaign_start,lead_days,rationale) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'); $count=0;
     foreach($events as $event) foreach($cityRows as $city) {
         if(($event['scope']??'')==='state' && strtoupper((string)($city['state']??''))!==strtoupper((string)$hotel['state'])) continue;
-        if(isset($event['city']) && mb_strtolower($event['city'])!==mb_strtolower($city['name']) && $event['category']==='municipal') continue;
+        if($event['category']==='municipal' && isset($event['city']) && (normalized_city_key($event['city'])!==normalized_city_key($city['name']) || strtoupper((string)$event['state'])!==strtoupper((string)$city['state']))) continue;
         $distance=(float)$city['distance_km']; if($distance>(int)$hotel['radius_km']) continue;
         $verification=$event['verification'] ?? 'national'; $days=calibrated_lead_days($event['category'],$distance,$observedMedian); $start=(new DateTimeImmutable($event['date']))->modify('-'.$days.' days');
         $originBookings=$bookingHistory[normalized_city_key((string)$city['name'])]??null;
@@ -156,24 +180,109 @@ function generate_opportunities(int $tenant, int $hotelId): int {
         $reason=sprintf('Cidade a %.1f km do hotel; evento %s; preparação recomendada de %d dias%s%s; %s; %s.', $distance, $event['category']==='municipal'?'municipal':($event['category']==='hotel'?'de demanda hoteleira':'nacional'), $days, $history, $weekendWhy, $cityHistory, $sourceWhy);
         $insert->execute([$tenant,$hotelId,$event['id']??null,$city['name'],$city['state'],$event['name'],$event['date'],$distance,$score,$start->format('Y-m-d'),$days,$reason]); $count++;
     }
+    if($ownTransaction) $pdo->commit();
     return $count;
+    } catch(Throwable $e) { if($ownTransaction && $pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+}
+function municipality_reference(): array {
+    static $rows=null; if($rows!==null) return $rows;
+    $file=fopen(ROOT.'/data/municipalities.csv','rb');
+    if(!$file) throw new RuntimeException('Cadastro municipal local indisponível.');
+    try {
+        $header=fgetcsv($file,0,',','"', '');
+        if($header!==['ibge_code','name','state','latitude','longitude','population_2022']) throw new RuntimeException('Cadastro municipal local inválido.');
+        $result=[]; $codes=[];
+        while(($row=fgetcsv($file,0,',','"', ''))!==false) {
+            if(count($row)!==6 || !preg_match('/^\\d{7}$/',$row[0]) || isset($codes[$row[0]]) || brazil_state_code($row[2])!==$row[2] || !is_numeric($row[3]) || !is_numeric($row[4]) || ($row[5]!==''&&!ctype_digit($row[5]))) throw new RuntimeException('Cadastro municipal local inválido.');
+            [$code,$name,$state,$lat,$lon,$population]=$row; $lat=(float)$lat; $lon=(float)$lon;
+            if($name==='' || $lat < -34 || $lat > 6 || $lon < -74 || $lon > -32) throw new RuntimeException('Coordenadas municipais inválidas.');
+            $codes[$code]=true; $result[]=['ibge_code'=>$code,'name'=>$name,'state'=>$state,'latitude'=>$lat,'longitude'=>$lon,'population'=>$population===''?null:(int)$population];
+        }
+        if(count($result)<5500) throw new RuntimeException('Cadastro municipal local incompleto.');
+        return $rows=$result;
+    } finally { fclose($file); }
 }
 function discover_cities(int $tenant, int $hotelId): int {
     $q=db()->prepare('SELECT * FROM hotels WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$hotelId]); $hotel=$q->fetch();
     if(!$hotel || $hotel['latitude']===null || $hotel['longitude']===null) throw new RuntimeException('Informe latitude e longitude do hotel antes de buscar cidades.');
-    if(!function_exists('curl_init')) throw new RuntimeException('A extensão cURL é necessária para consultar o OpenStreetMap.');
-    $radius=(int)$hotel['radius_km']*1000; $lat=(float)$hotel['latitude']; $lon=(float)$hotel['longitude'];
-    $query='[out:json][timeout:25];(node["place"~"city|town|village"](around:'.$radius.','.$lat.','.$lon.');way["place"~"city|town|village"](around:'.$radius.','.$lat.','.$lon.');relation["place"~"city|town|village"](around:'.$radius.','.$lat.','.$lon.'););out center tags;';
-    $ch=curl_init('https://overpass-api.de/api/interpreter'); curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>http_build_query(['data'=>$query]),CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>35,CURLOPT_HTTPHEADER=>['User-Agent: PubliStation/1.0 (hotel marketing platform)']]); $body=curl_exec($ch); $error=curl_error($ch); $code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); curl_close($ch);
-    if(!$body || $code>=400) throw new RuntimeException('Consulta de cidades indisponível. '.$error.' HTTP '.$code);
-    $data=json_decode($body,true); if(!is_array($data['elements']??null)) throw new RuntimeException('Resposta inválida da fonte geográfica.');
-    $save=db()->prepare('INSERT INTO cities(tenant_id,hotel_id,name,state,latitude,longitude,distance_km,population,source) VALUES(?,?,?,?,?,?,?,?,\'overpass\') ON DUPLICATE KEY UPDATE latitude=VALUES(latitude),longitude=VALUES(longitude),distance_km=VALUES(distance_km),population=VALUES(population),source=VALUES(source)'); $n=0;
-    foreach($data['elements'] as $el) {
-        $tags=$el['tags']??[]; $name=trim((string)($tags['name:pt']??$tags['name']??'')); if($name==='') continue;
-        $clat=(float)($el['lat']??$el['center']['lat']??0); $clon=(float)($el['lon']??$el['center']['lon']??0); if(!$clat||!$clon) continue;
-        $dist=distance_km($lat,$lon,$clat,$clon); if($dist>(int)$hotel['radius_km']) continue;
-        $state=brazil_state_code((string)($tags['is_in:state_code']??$tags['addr:state']??$tags['is_in:state']??''))??'??'; $populationText=preg_replace('/\D/','',(string)($tags['population']??'')); $population=$populationText!==''?(int)$populationText:null; $save->execute([$tenant,$hotelId,$name,$state,$clat,$clon,$dist,$population]); $n++;
+    $lat=(float)$hotel['latitude']; $lon=(float)$hotel['longitude']; $radius=(int)$hotel['radius_km'];
+    $nearby=[];
+    foreach(municipality_reference() as $city) {
+        $distance=distance_km($lat,$lon,$city['latitude'],$city['longitude']);
+        if($distance<=$radius) { $city['distance']=$distance; $nearby[]=$city; }
     }
-    $base=db()->prepare('INSERT INTO cities(tenant_id,hotel_id,name,state,latitude,longitude,distance_km,source) VALUES(?,?,?,?,?,?,0,\'hotel\') ON DUPLICATE KEY UPDATE latitude=VALUES(latitude),longitude=VALUES(longitude),distance_km=0'); $base->execute([$tenant,$hotelId,$hotel['city'],$hotel['state'],$hotel['latitude'],$hotel['longitude']]);
-    return $n;
+    $pdo=db(); $ownTransaction=!$pdo->inTransaction(); if($ownTransaction) $pdo->beginTransaction();
+    try {
+        $pdo->prepare("UPDATE cities SET source='municipal_stale' WHERE tenant_id=? AND hotel_id=? AND source IN ('overpass','municipal_ref')")->execute([$tenant,$hotelId]);
+        $save=$pdo->prepare("INSERT INTO cities(tenant_id,hotel_id,name,state,latitude,longitude,distance_km,population,source) VALUES(?,?,?,?,?,?,?,?,'municipal_ref') ON DUPLICATE KEY UPDATE latitude=IF(source IN ('hotel','manual'),latitude,VALUES(latitude)),longitude=IF(source IN ('hotel','manual'),longitude,VALUES(longitude)),distance_km=IF(source IN ('hotel','manual'),distance_km,VALUES(distance_km)),population=IF(source IN ('hotel','manual'),population,VALUES(population)),source=IF(source IN ('hotel','manual'),source,'municipal_ref')");
+        foreach($nearby as $city) $save->execute([$tenant,$hotelId,$city['name'],$city['state'],$city['latitude'],$city['longitude'],$city['distance'],$city['population']]);
+        $pdo->prepare("DELETE FROM cities WHERE tenant_id=? AND hotel_id=? AND source='municipal_stale'")->execute([$tenant,$hotelId]);
+        $base=$pdo->prepare("INSERT INTO cities(tenant_id,hotel_id,name,state,latitude,longitude,distance_km,source) VALUES(?,?,?,?,?,?,0,'hotel') ON DUPLICATE KEY UPDATE latitude=VALUES(latitude),longitude=VALUES(longitude),distance_km=0,source='hotel'");
+        $base->execute([$tenant,$hotelId,$hotel['city'],$hotel['state'],$lat,$lon]);
+        if($ownTransaction) $pdo->commit();
+        return count($nearby);
+    } catch(Throwable $e) { if($ownTransaction && $pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+}
+
+function configure_opportunity_automation(int $tenant,bool $enabled,int $maxCities): void {
+    if($maxCities<1||$maxCities>500) throw new RuntimeException('Informe um limite entre 1 e 500 cidades.');
+    $pdo=db();
+    if($enabled) {
+        $q=$pdo->prepare('SELECT latitude,longitude FROM hotels WHERE tenant_id=?'); $q->execute([$tenant]); $hotel=$q->fetch();
+        if(!$hotel||$hotel['latitude']===null||$hotel['longitude']===null) throw new RuntimeException('Configure as coordenadas do hotel antes de ativar o robô.');
+        if(secret_decrypt(setting_get($tenant,'brave_api_key'))==='') throw new RuntimeException('Configure a chave Brave Search antes de ativar as buscas municipais.');
+    }
+    $q=$pdo->prepare("INSERT INTO opportunity_automation(tenant_id,enabled,max_cities,next_run_at,needs_generation) VALUES(?,?,?,IF(?=1,NOW(),NULL),1) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),max_cities=VALUES(max_cities),next_run_at=IF(VALUES(enabled)=1,NOW(),NULL),needs_generation=1,last_error=NULL");
+    $q->execute([$tenant,$enabled?1:0,$maxCities,$enabled?1:0]);
+    $pdo->prepare("UPDATE municipal_search_jobs SET status='cancelled',claimed_at=NULL WHERE tenant_id=? AND origin='automation' AND status='queued'")->execute([$tenant]);
+}
+function mark_opportunities_dirty(int $tenant,bool $rediscover=false): void {
+    $sql=$rediscover
+        ? "UPDATE opportunity_automation SET needs_generation=1,last_city_discovery_at=NULL,next_run_at=NOW() WHERE tenant_id=? AND enabled=1"
+        : "UPDATE opportunity_automation SET needs_generation=1 WHERE tenant_id=? AND enabled=1";
+    $q=db()->prepare($sql); $q->execute([$tenant]);
+}
+function run_opportunity_automation_worker(int $limit=1,array $services=[],?int $onlyTenant=null): array {
+    $pdo=db(); $limit=max(1,min(10,$limit));
+    $due="enabled=1 AND (next_run_at IS NULL OR next_run_at<=NOW() OR (needs_generation=1 AND (last_generated_at IS NULL OR last_generated_at<=DATE_SUB(NOW(),INTERVAL 1 HOUR)))) AND (claimed_at IS NULL OR claimed_at<DATE_SUB(NOW(),INTERVAL 30 MINUTE))";
+    if($onlyTenant!==null) $due.=' AND tenant_id='.(int)$onlyTenant;
+    $discover=$services['discover']??'discover_cities'; $enqueue=$services['enqueue']??'enqueue_municipal_searches'; $generate=$services['generate']??'generate_opportunities';
+    $rows=$pdo->query("SELECT tenant_id FROM opportunity_automation WHERE $due ORDER BY COALESCE(next_run_at,'1970-01-01'),tenant_id LIMIT $limit")->fetchAll(PDO::FETCH_COLUMN);
+    $completed=0; $failed=0; $claimed=0;
+    foreach($rows as $tenantValue) {
+        $tenant=(int)$tenantValue;
+        $claim=$pdo->prepare("UPDATE opportunity_automation SET claimed_at=NOW(),last_started_at=NOW(),last_error=NULL,needs_generation=0 WHERE tenant_id=? AND $due");
+        $claim->execute([$tenant]); if($claim->rowCount()!==1) continue; $claimed++;
+        $errors=[]; $generated=false;
+        try {
+            $q=$pdo->prepare("SELECT a.max_cities,a.last_city_discovery_at,(a.last_city_discovery_at IS NULL OR a.last_city_discovery_at<DATE_SUB(NOW(),INTERVAL 30 DAY)) refresh_cities,h.id hotel_id FROM opportunity_automation a JOIN hotels h ON h.tenant_id=a.tenant_id WHERE a.tenant_id=? AND a.enabled=1");
+            $q->execute([$tenant]); $config=$q->fetch();
+            if(!$config) { $pdo->prepare('UPDATE opportunity_automation SET claimed_at=NULL WHERE tenant_id=?')->execute([$tenant]); continue; }
+            $hotel=(int)$config['hotel_id']; $maxCities=(int)$config['max_cities']; $citiesReady=$config['last_city_discovery_at']!==null;
+            $enabled=static function() use($pdo,$tenant): bool { $q=$pdo->prepare('SELECT enabled FROM opportunity_automation WHERE tenant_id=?'); $q->execute([$tenant]); return (bool)$q->fetchColumn(); };
+            if((bool)$config['refresh_cities'] && $enabled()) {
+                try {
+                    $discover($tenant,$hotel);
+                    $pdo->prepare('UPDATE opportunity_automation SET last_city_discovery_at=NOW() WHERE tenant_id=?')->execute([$tenant]); $citiesReady=true;
+                } catch(Throwable $e) { $errors[]='Cidades: '.$e->getMessage(); }
+            }
+            if($enabled() && $citiesReady) {
+                try {
+                    if(secret_decrypt(setting_get($tenant,'brave_api_key'))==='') throw new RuntimeException('Configure a chave Brave Search.');
+                    $lastYear=(int)(new DateTimeImmutable('today'))->modify('+15 months')->format('Y');
+                    for($year=(int)date('Y');$year<=$lastYear;$year++) $enqueue($tenant,$hotel,$year,$maxCities,30);
+                } catch(Throwable $e) { $errors[]='Feriados: '.$e->getMessage(); }
+            }
+            if($enabled() && $citiesReady) {
+                try { $generate($tenant,$hotel,$maxCities); $generated=true; }
+                catch(Throwable $e) { $errors[]='Radar: '.$e->getMessage(); }
+            }
+        } catch(Throwable $e) { $errors[]='Agendamento: '.$e->getMessage(); }
+        $message=mb_substr(implode(' · ',$errors),0,500);
+        $interval=$errors?'INTERVAL 1 HOUR':'INTERVAL 1 DAY';
+        $finish=$pdo->prepare("UPDATE opportunity_automation SET claimed_at=NULL,last_error=?,next_run_at=DATE_ADD(NOW(),$interval),last_generated_at=IF(?=1,NOW(),last_generated_at),last_completed_at=IF(?=1,NOW(),last_completed_at) WHERE tenant_id=? AND enabled=1");
+        $finish->execute([$message?:null,$generated?1:0,$errors?0:1,$tenant]);
+        if($errors) $failed++; else $completed++;
+    }
+    return ['claimed'=>$claimed,'completed'=>$completed,'failed'=>$failed];
 }

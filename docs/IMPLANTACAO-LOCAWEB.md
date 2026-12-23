@@ -6,7 +6,7 @@
 - Banco MariaDB/MySQL criado no painel da Locaweb, com usuário próprio e permissão nesse banco.
 - SSL ativo no domínio.
 - Acesso FTP restrito à pasta desta aplicação.
-- Cron disponível para processar a fila de campanhas.
+- GitHub Actions habilitado para o processamento agendado ou cron CLI disponível na hospedagem.
 
 ## Publicação pelo GitHub Actions
 
@@ -30,7 +30,7 @@ Configure a conexão FTP, a URL pública e a conexão ao banco em GitHub Actions
 
 O publicador verifica o diretório configurado, a pasta inicial do login FTP e seu subdiretório `public_html`. Para cada candidato, cria um arquivo temporário sem dados sensíveis e confirma sua leitura pelo endereço SSL compartilhado. O arquivo é removido após a consulta. A publicação para se nenhum diretório corresponder ao endereço. Uma pasta informada ao executar o workflow manualmente é verificada sem alternativas.
 
-Antes de enviar credenciais, o publicador instala o `.htaccess` e verifica que os caminhos de ambiente e armazenamento não são acessíveis pela web. Em caso de falha, restaura o `.htaccess` anterior. O teste evita gravar o `.env` e backups em uma pasta pública sem proteção.
+Antes de enviar credenciais, o publicador instala as regras `.htaccess` na raiz e em `storage` e verifica que os caminhos de ambiente e armazenamento não são acessíveis pela web. Em caso de falha, restaura o `.htaccess` anterior. O teste evita gravar o `.env` e backups em uma pasta pública sem proteção.
 
 Enquanto o DNS ou o certificado do domínio definitivo não estiver disponível, `APP_URL` usa o endereço SSL compartilhado. A cada publicação, o workflow verifica DNS e certificado do domínio definitivo e passa a usá-lo quando a conexão HTTPS é válida. Para efetivar a mudança depois da propagação, execute o workflow novamente. O teste HTTP verifica a aplicação e o banco no endereço compartilhado e no endereço selecionado.
 
@@ -48,13 +48,15 @@ Por solicitação do projeto, a conexão usa FTP simples e não negocia FTPS. Es
 
 Mantenha envios desligados até configurar e testar o SMTP de cada hotel e o token ZapAPI. A plataforma requer consentimento válido, respeita descadastro e usa modelos aprovados no WhatsApp. `submitted` indica que a ZapAPI aceitou um trabalho assíncrono, sem representar confirmação de entrega da Meta.
 
-Configure o cron para chamar o worker por PHP CLI, por exemplo a cada minuto.
+O workflow `Process PubliStation queues` invoca `cron.php` por HTTPS autenticado a cada 15 minutos. O agendamento do GitHub pode sofrer atrasos. O token é derivado da senha FTP durante o deploy e a execução do workflow. Após rotacionar a senha, publique novamente antes de retomar o processamento. A rota rejeita requisições sem HTTPS, POST e token válido.
+
+Como alternativa, configure o cron CLI da hospedagem para chamar o worker. A [documentação da Locaweb](https://www.locaweb.com.br/ajuda/wiki/como-usar-o-agendador-de-tarefas-hospedagem-de-sites/) informa restrição de horários para comandos cron em máquinas compartilhadas. Confira as opções do plano.
 
 ```text
 php /CAMINHO/VERIFICADO/worker.php --limit=25 --municipal-limit=1
 ```
 
-O worker processa no máximo 100 entregas por execução, com 25 como padrão, e uma pesquisa municipal por ciclo. Pesquisas municipais usam cota da Brave Search API. Configure uma chave válida antes de enfileirar cidades. A execução pela web é recusada.
+O worker processa no máximo 100 entregas por execução, com 25 como padrão, e uma pesquisa municipal por ciclo. Pesquisas municipais usam cota da Brave Search API. Configure uma chave válida antes de enfileirar cidades. O arquivo `worker.php` aceita apenas CLI. A rota HTTPS autenticada usa o mesmo bloqueio de execução simultânea. A tela do radar mostra a última conclusão do processador.
 
 ## Verificação e recuperação
 
