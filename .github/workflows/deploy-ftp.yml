@@ -70,11 +70,11 @@ jobs:
             sleep 1
           done
           python3 tests/http_smoke.py
-          python3 tests/scheduler_smoke.py
           CAMPAIGN_DELIVERY_ENABLED=1 ZAPAPI_BASE_URL=http://127.0.0.1:8087 php tests/provider_smoke.php
           worker_result=$(php worker.php --limit=1 --municipal-limit=1)
           echo "$worker_result"
           echo "$worker_result" | python3 -c 'import json,sys; result=json.load(sys.stdin)["municipal_search"]; assert result["completed"] == 1 and result["candidates"] == 1, result'
+          python3 tests/scheduler_smoke.py
           python3 bin/ftp_deploy.py --dry-run
           python3 tests/ftp_deploy_test.py
 
