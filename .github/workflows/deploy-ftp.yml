@@ -91,10 +91,10 @@ jobs:
       APP_CANONICAL_URL: ${{ vars.APP_CANONICAL_URL || 'https://publistation.inf.br' }}
       LOCAWEB_PREVIEW_URL: ${{ vars.LOCAWEB_PREVIEW_URL || format('https://{0}.websiteseguro.com', secrets.FTP_USERNAME || vars.FTP_USERNAME) }}
       APP_KEY: ${{ secrets.APP_KEY }}
-      LOCAWEB_DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST || vars.LOCAWEB_DB_HOST || vars.DB_HOST }}
+      LOCAWEB_DB_HOST: ${{ vars.LOCAWEB_DB_HOST || vars.DB_HOST || 'publistation.mysql.dbaas.com.br' }}
       LOCAWEB_DB_PORT: ${{ secrets.LOCAWEB_DB_PORT || secrets.DB_PORT || vars.LOCAWEB_DB_PORT || vars.DB_PORT || '3306' }}
-      LOCAWEB_DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME || vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME }}
-      LOCAWEB_DB_USERNAME: ${{ secrets.LOCAWEB_DB_USERNAME || secrets.DB_USERNAME || secrets.DB_USER || vars.LOCAWEB_DB_USERNAME || vars.DB_USERNAME || vars.DB_USER }}
+      LOCAWEB_DB_DATABASE: ${{ vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME || 'publistation' }}
+      LOCAWEB_DB_USERNAME: ${{ vars.LOCAWEB_DB_USERNAME || vars.DB_USERNAME || vars.DB_USER || 'publistation' }}
       LOCAWEB_DB_PASSWORD: ${{ secrets.LOCAWEB_DB_PASSWORD || secrets.DB_PASSWORD }}
       CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || vars.CAMPAIGN_DELIVERY_ENABLED || '0' }}
     steps:
@@ -105,9 +105,9 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME || vars.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           APP_KEY: ${{ secrets.APP_KEY }}
-          DB_HOST: ${{ secrets.LOCAWEB_DB_HOST || secrets.DB_HOST || vars.LOCAWEB_DB_HOST || vars.DB_HOST }}
-          DB_DATABASE: ${{ secrets.LOCAWEB_DB_DATABASE || secrets.DB_DATABASE || secrets.DB_NAME || vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME }}
-          DB_USERNAME: ${{ secrets.LOCAWEB_DB_USERNAME || secrets.DB_USERNAME || secrets.DB_USER || vars.LOCAWEB_DB_USERNAME || vars.DB_USERNAME || vars.DB_USER }}
+          DB_HOST: ${{ vars.LOCAWEB_DB_HOST || vars.DB_HOST || 'publistation.mysql.dbaas.com.br' }}
+          DB_DATABASE: ${{ vars.LOCAWEB_DB_DATABASE || vars.DB_DATABASE || vars.DB_NAME || 'publistation' }}
+          DB_USERNAME: ${{ vars.LOCAWEB_DB_USERNAME || vars.DB_USERNAME || vars.DB_USER || 'publistation' }}
           DB_PASSWORD: ${{ secrets.LOCAWEB_DB_PASSWORD || secrets.DB_PASSWORD }}
           CAMPAIGN_DELIVERY_ENABLED: ${{ secrets.CAMPAIGN_DELIVERY_ENABLED || vars.CAMPAIGN_DELIVERY_ENABLED || '0' }}
         run: |
