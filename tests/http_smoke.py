@@ -71,6 +71,9 @@ assert campaign_id, 'Created campaign was not listed'
 preview = request('/?page=campaigns', {'_csrf': csrf(campaigns), 'action': 'send_campaign', 'campaign_id': campaign_id.group(1)})
 assert 'Prévia registrada para 1 contatos consentidos' in preview, 'Campaign preview did not filter on explicit marketing consent'
 leads = request('/?page=leads')
+manual = request('/?page=leads', {'_csrf': csrf(leads), 'action': 'save_lead', 'name': 'QA Manual Without Opt-in', 'email': 'manual-no-optin@http-smoke.test', 'phone': '', 'origin_city': 'Santos', 'notes': 'Consentimento ausente deve permanecer desligado'})
+assert 'Lead cadastrado' in manual and 'QA Manual Without Opt-in' in manual and 'Sem opt-in de marketing' in manual, 'Manual lead without marketing opt-in did not save safely'
+leads = request('/?page=leads')
 lead_id = re.search(r'name="action" value="unsubscribe_lead".*?name="lead_id" value="(\d+)"', leads, re.S)
 assert lead_id, 'CRM did not offer marketing opt-out'
 revoked = request('/?page=leads', {'_csrf': csrf(leads), 'action': 'unsubscribe_lead', 'lead_id': lead_id.group(1)})
