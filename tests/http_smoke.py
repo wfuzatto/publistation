@@ -49,6 +49,7 @@ landing_form = request('/?page=landing')
 request('/?page=landing', {'_csrf': csrf(landing_form), 'action': 'save_landing', 'title': 'HTTP smoke offer', 'slug': 'http-smoke', 'headline': 'Uma estadia de teste', 'body': 'Conteúdo de validação local.', 'offer': 'Consultar disponibilidade'})
 query = urlencode({'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke'})
 public = request('/?' + query)
+assert 'Vamos planejar sua estadia?' in public, 'Public landing route did not render: '+repr(public[:1200])
 privacy = request('/?privacy=' + tenant_slug)
 assert 'pedido enviado' in privacy and 'opcional' in privacy, 'Public privacy notice is missing the separate purposes'
 confirmed = request('/?' + query, {'_csrf': csrf(public), 'name': 'QA HTTP Request Only', 'email': 'request@http-smoke.test', 'phone': '', 'consent': '1', 'website': ''})
