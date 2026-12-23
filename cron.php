@@ -11,13 +11,21 @@ if(!worker_request_authorized((string)($_SERVER['HTTP_X_PUBLISTATION_WORKER']??'
 }
 if(isset($_GET['diagnostics'])) {
     $extensions=[]; foreach(['pdo_mysql','curl','mbstring','openssl','iconv'] as $extension) $extensions[$extension]=extension_loaded($extension);
+    $account=(string)($_SERVER['HTTP_X_PUBLISTATION_ACCOUNT']??'');
+    $workerLocation='unknown';
+    if(preg_match('/^[a-zA-Z0-9_-]{1,64}$/D',$account)) {
+        $actual=realpath(__DIR__.'/worker.php');
+        foreach(['public_html'=>'/home/'.$account.'/public_html/worker.php','account_root'=>'/home/'.$account.'/worker.php'] as $label=>$candidate) {
+            if($actual!==false && realpath($candidate)===$actual) { $workerLocation=$label; break; }
+        }
+    }
     try { db(); $result=['database'=>'ready']; }
     catch(PDOException $e) {
         $state=(string)($e->errorInfo[0]??$e->getCode()); $driver=(int)($e->errorInfo[1]??0); $message=strtolower($e->getMessage());
         $reason=match(true) { str_contains($message,'getaddrinfo'),str_contains($message,'unknown mysql server host'),str_contains($message,'php_network_getaddresses')=>'dns',str_contains($message,'no such file or directory')=>'socket',str_contains($message,'refused')=>'refused',str_contains($message,'timed out'),str_contains($message,'timeout')=>'timeout',default=>'other' };
         $result=['database'=>'failed','sqlstate'=>preg_match('/^[A-Z0-9]{5}$/',$state)?$state:'unknown','driver_code'=>$driver,'reason'=>$reason,'location'=>basename($e->getFile()).':'.$e->getLine()];
     } catch(Throwable $e) { $result=['database'=>'failed','error_type'=>get_class($e),'location'=>basename($e->getFile()).':'.$e->getLine()]; }
-    echo json_encode(['ok'=>true,'diagnostics'=>$result,'extensions'=>$extensions]); exit;
+    echo json_encode(['ok'=>true,'diagnostics'=>$result,'extensions'=>$extensions,'worker_location'=>$workerLocation]); exit;
 }
 require __DIR__.'/app/opportunity.php';
 require __DIR__.'/app/campaigns.php';

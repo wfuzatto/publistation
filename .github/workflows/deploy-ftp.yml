@@ -195,3 +195,5 @@ jobs:
       - name: Verify authenticated worker with delivery disabled
         if: env.CAMPAIGN_DELIVERY_ENABLED == '0'
         run: WORKER_URL="$LOCAWEB_PREVIEW_URL" python3 bin/run_remote_worker.py
+      - name: Verify hosting diagnostics
+        run: python3 bin/diagnose_remote.py "$LOCAWEB_PREVIEW_URL"

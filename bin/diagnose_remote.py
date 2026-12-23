@@ -14,10 +14,13 @@ try:
     parsed = urlsplit(base)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError('Invalid URL')
-    request = Request(base + '/cron.php?diagnostics=1', data=b'', method='POST', headers={'X-PubliStation-Worker': worker_token(os.environ.get('FTP_PASSWORD', ''))})
+    request = Request(base + '/cron.php?diagnostics=1', data=b'', method='POST', headers={
+        'X-PubliStation-Worker': worker_token(os.environ.get('FTP_PASSWORD', '')),
+        'X-PubliStation-Account': os.environ.get('FTP_USERNAME', ''),
+    })
     with build_opener(NoRedirect()).open(request, timeout=60) as response:
         data = json.load(response)
-    print('Deployment diagnostics:', json.dumps({'diagnostics': data.get('diagnostics'), 'extensions': data.get('extensions')}, ensure_ascii=True))
+    print('Deployment diagnostics:', json.dumps({'diagnostics': data.get('diagnostics'), 'extensions': data.get('extensions'), 'worker_location': data.get('worker_location')}, ensure_ascii=True))
 except Exception as exc:
     print('Deployment diagnostics unavailable:', type(exc).__name__, file=sys.stderr)
     raise SystemExit(1)
