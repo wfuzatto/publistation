@@ -14,6 +14,8 @@ python tests\http_smoke.py
 
 `unit.php` verifica calendário, datas municipais, estados, distância, antecedência, emendas prováveis, score com histórico por cidade, permissões, cifra, e-mail e componentes de template WhatsApp. `qa.php` verifica schema e isolamento entre tenants sem manter fixtures. `http_smoke.py` valida cadastro de mais de um tenant, páginas, landing page, consentimentos separados, captura de cidade de origem, prévia de campanha, link rastreado, clique, conversão, descadastro, reserva, receita atribuída, ranking por cidade e bloqueio de vínculo entre tenants. `provider_smoke.php` envia uma campanha de e-mail e outra de WhatsApp para mocks locais, incluindo variáveis de template.
 
+`php tests/migration_smoke.php` verifica a atualização do schema 10 para 11 em um banco temporário isolado. Requer permissão para criar e excluir bancos de teste.
+
 ## Fluxo web manual
 
 1. Configure `.env`, crie o banco e abra `/?health=1`. A resposta deve incluir `"ok":true`.

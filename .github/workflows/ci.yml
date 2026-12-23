@@ -47,6 +47,8 @@ jobs:
         run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
       - name: Unit tests
         run: php tests/unit.php
+      - name: Upgrade migration smoke test
+        run: php tests/migration_smoke.php
       - name: Database and tenant isolation QA
         run: php tests/qa.php
       - name: HTTP smoke test
