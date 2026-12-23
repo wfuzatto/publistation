@@ -2,6 +2,12 @@
 declare(strict_types=1);
 
 define('ROOT', dirname(__DIR__));
+$runtimeConfig=__DIR__.'/runtime-config.php';
+if(is_file($runtimeConfig)) {
+    $values=require $runtimeConfig;
+    if(!is_array($values)) throw new RuntimeException('Configuração de execução inválida.');
+    foreach($values as $key=>$value) if(is_string($key) && is_string($value) && getenv($key)===false) putenv($key.'='.$value);
+}
 if (is_file(ROOT . '/.env')) {
     foreach (file(ROOT . '/.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
         $line = trim($line);

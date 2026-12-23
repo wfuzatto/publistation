@@ -1,4 +1,5 @@
 .env
+/app/runtime-config.php
 /storage/*
 !/storage/.gitkeep
 !/storage/.htaccess

@@ -4,6 +4,7 @@ import sys
 import unittest
 import io
 import posixpath
+import base64
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +13,16 @@ import ftp_deploy
 
 
 class RuntimeKeyTests(unittest.TestCase):
+    def test_guarded_runtime_configuration_roundtrips(self) -> None:
+        env = b'APP_KEY="' + b'a' * 64 + b'"\nDB_PASSWORD="qa-password"\n'
+        config = ftp_deploy.runtime_php(env)
+        self.assertIn(b'http_response_code(404)', config)
+        self.assertNotIn(b'qa-password', config)
+        self.assertEqual(ftp_deploy.env_value(ftp_deploy.config_as_env(config), 'APP_KEY'), 'a' * 64)
+        backup = ftp_deploy.protected_backup(env)
+        self.assertIn(b'exit; __halt_compiler()', backup)
+        self.assertEqual(base64.b64decode(backup.splitlines()[1]), env)
+
     def test_worker_token_is_stable_and_scoped(self) -> None:
         self.assertEqual(ftp_deploy.worker_token('qa-password'), ftp_deploy.worker_token('qa-password'))
         self.assertNotEqual(ftp_deploy.worker_token('qa-password'), ftp_deploy.worker_token('other-password'))
@@ -107,11 +118,18 @@ class DocumentRootTests(unittest.TestCase):
 
     def test_private_path_check_fails_closed_and_cleans_up(self) -> None:
         ftp = FakeFtp()
-        ftp_deploy.verify_private_paths(ftp, '/home/hotel/', 'https://preview.test', lambda _: (403, b''))
+        def executed(url: str) -> tuple[int, bytes]:
+            name=url.rsplit('/', 1)[1]
+            source=ftp.files[ftp.path('/home/hotel/' + name)]
+            return 200, source.split(b"'")[1]
+        ftp_deploy.verify_private_paths(ftp, '/home/hotel/', 'https://preview.test', executed)
         self.assertEqual(ftp.files, {})
         with self.assertRaises(RuntimeError):
-            ftp_deploy.verify_private_paths(ftp, '/home/hotel/', 'https://preview.test', lambda _: (200, b'private-path-probe'))
+            ftp_deploy.verify_private_paths(ftp, '/home/hotel/', 'https://preview.test', lambda _: (200, b'<?php source'))
         self.assertEqual(ftp.files, {})
+        ftp_deploy.verify_guarded_config('https://preview.test', lambda _: (404, b''))
+        with self.assertRaises(RuntimeError):
+            ftp_deploy.verify_guarded_config('https://preview.test', lambda _: (200, b'<?php source'))
 
     def test_rejects_invalid_remote_paths(self) -> None:
         for path in ['relative', '/home/../other', '//server/path', '/home/user\nQUIT']:

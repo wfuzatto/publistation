@@ -30,15 +30,15 @@ Configure a conexão FTP, a URL pública e a conexão ao banco em GitHub Actions
 
 O publicador verifica o diretório configurado, a pasta inicial do login FTP e seu subdiretório `public_html`. Para cada candidato, cria um arquivo temporário sem dados sensíveis e confirma sua leitura pelo endereço SSL compartilhado. O arquivo é removido após a consulta. A publicação para se nenhum diretório corresponder ao endereço. Uma pasta informada ao executar o workflow manualmente é verificada sem alternativas.
 
-Antes de enviar credenciais, o publicador instala as regras `.htaccess` na raiz e em `storage` e verifica que os caminhos de ambiente e armazenamento não são acessíveis pela web. Em caso de falha, restaura o `.htaccess` anterior. O teste evita gravar o `.env` e backups em uma pasta pública sem proteção.
+Antes de enviar credenciais, o publicador confirma por HTTPS que o servidor executa um arquivo PHP de teste. A configuração de produção é gravada em `app/runtime-config.php`, protegido contra acesso direto. O deploy verifica essa proteção. Backups ficam em arquivos PHP que encerram a execução antes de emitir o conteúdo. As regras `.htaccess` são instaladas como proteção adicional.
 
 Enquanto o DNS ou o certificado do domínio definitivo não estiver disponível, `APP_URL` usa o endereço SSL compartilhado. A cada publicação, o workflow verifica DNS e certificado do domínio definitivo e passa a usá-lo quando a conexão HTTPS é válida. Para efetivar a mudança depois da propagação, execute o workflow novamente. O teste HTTP verifica a aplicação e o banco no endereço compartilhado e no endereço selecionado.
 
 O banco precisa existir antes do primeiro deploy. A primeira chamada HTTP aplica migrações idempotentes. O workflow executa `/?health=1` depois do upload e falha se a aplicação não conseguir acessar o banco.
 
-O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. As Actions Variables são apropriadas para endereço, URL, caminho e nomes de usuário ou banco. `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets. `APP_KEY` pode ser configurada como Secret. Se ficar vazia, o publicador gera uma chave aleatória na primeira publicação e reutiliza a chave que está no `.env` protegido da Locaweb nos deploys seguintes.
+O workflow aceita aliases com prefixo `LOCAWEB_DB_` e nomes simples `DB_`. As Actions Variables são apropriadas para endereço, URL, caminho e nomes de usuário ou banco. `FTP_PASSWORD` e `LOCAWEB_DB_PASSWORD` devem ser Actions Secrets. `APP_KEY` pode ser configurada como Secret. Se ficar vazia, o publicador gera uma chave aleatória na primeira publicação e reutiliza a chave da configuração protegida da Locaweb nos deploys seguintes.
 
-O `.env` de produção é gerado temporariamente no runner a partir da configuração do Actions, fica fora do checkout e é enviado para o diretório de destino. O repositório mantém somente `.env.example`. A chave de aplicação permanece no `.env` protegido e é preservada entre publicações. `APP_DEBUG` permanece desligado. Campanhas começam desabilitadas, a menos que `CAMPAIGN_DELIVERY_ENABLED` esteja explicitamente configurado como `1`.
+A configuração de produção é gerada temporariamente no runner fora do checkout e convertida em PHP protegido antes do envio. O repositório mantém somente `.env.example`. A chave de aplicação permanece na configuração protegida e é preservada entre publicações. Um `.env` legado é removido após a migração bem-sucedida. `APP_DEBUG` permanece desligado. Campanhas começam desabilitadas, a menos que `CAMPAIGN_DELIVERY_ENABLED` esteja explicitamente configurado como `1`.
 
 ## Segurança do transporte
 
@@ -60,4 +60,4 @@ O worker processa no máximo 100 entregas por execução, com 25 como padrão, e
 
 ## Verificação e recuperação
 
-Antes de publicar, faça backup do banco. O deploy guarda cópias dos arquivos que substitui. O script não remove outros arquivos e não reverte migrações. Para voltar uma versão, restaure os arquivos do backup e avalie o estado do banco antes de reverter código.
+Antes de publicar, faça backup do banco. O deploy guarda cópias dos arquivos que substitui. Os backups são arquivos PHP com conteúdo em base64 após `__halt_compiler()`. Para restaurar, decodifique a linha seguinte ao cabeçalho PHP em ambiente privado. O script preserva arquivos alheios e não reverte migrações. Para voltar uma versão, restaure os arquivos do backup e avalie o estado do banco antes de reverter código.

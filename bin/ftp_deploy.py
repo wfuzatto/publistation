@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import ftplib
 import hashlib
 import hmac
@@ -52,14 +53,46 @@ def release_files(runtime_env: str | None) -> dict[str, bytes]:
         if not env_path.is_file():
             raise RuntimeError("Generated runtime configuration is unavailable.")
         env_content = env_path.read_bytes()
+        files["app/runtime-config.php"] = env_content
     for relative in RUNTIME_FILES:
-        if relative == Path("index.php") and env_content is not None:
-            files[".env"] = env_content
         path = ROOT / relative
         if not path.is_file():
             raise RuntimeError(f"Runtime file is missing: {relative.as_posix()}")
         files[relative.as_posix()] = path.read_bytes()
     return files
+
+
+def runtime_php(env_content: bytes) -> bytes:
+    values = {}
+    for line in env_content.decode("utf-8-sig").splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, raw = line.split("=", 1)
+        if not key.replace("_", "").isalnum() or not key.isupper():
+            raise RuntimeError("Invalid runtime configuration key.")
+        value = json.loads(raw)
+        if not isinstance(value, str):
+            raise RuntimeError("Runtime configuration values must be strings.")
+        values[key] = value
+    payload = base64.b64encode(json.dumps(values, ensure_ascii=True, separators=(",", ":")).encode()).decode()
+    return ("<?php\ndeclare(strict_types=1);\n"
+            "if (isset($_SERVER['SCRIPT_FILENAME']) && realpath((string)$_SERVER['SCRIPT_FILENAME']) === __FILE__) { http_response_code(404); exit; }\n"
+            f"return json_decode(base64_decode('{payload}'), true, 512, JSON_THROW_ON_ERROR);\n").encode()
+
+
+def config_as_env(config: bytes | None) -> bytes | None:
+    if not config:
+        return None
+    import re
+    match = re.search(rb"return json_decode\(base64_decode\('([A-Za-z0-9+/=]+)'\), true, 512, JSON_THROW_ON_ERROR\);", config)
+    if not match:
+        raise RuntimeError("Existing runtime configuration has an unrecognized format.")
+    values = json.loads(base64.b64decode(match.group(1), validate=True))
+    return ("".join(key + "=" + json.dumps(value, ensure_ascii=False) + "\n" for key, value in values.items())).encode()
+
+
+def protected_backup(content: bytes) -> bytes:
+    return b"<?php http_response_code(404); exit; __halt_compiler();\n" + base64.b64encode(content) + b"\n"
 
 
 def env_value(content: bytes | None, key: str) -> str:
@@ -248,23 +281,23 @@ def upload_verified(ftp: ftplib.FTP, remote: str, content: bytes) -> None:
 
 
 def verify_private_paths(ftp: ftplib.FTP, target: str, preview: str, fetch=public_status) -> None:
-    """Confirm Apache protects secrets and backups before transferring any private data."""
+    """Confirm PHP execution before transferring guarded configuration and backups."""
     suffix = secrets.token_hex(16)
-    markers = [".env.publistation-probe-" + suffix, "storage/publistation-probe-" + suffix + ".txt"]
-    ensure_remote_directory(ftp, target + "storage/")
-    uploaded: list[str] = []
+    name = "publistation-probe-" + suffix + ".php"
+    content = ("<?php echo '" + suffix + "';").encode()
+    ftp.storbinary("STOR " + target + name, io.BytesIO(content))
     try:
-        for name in markers:
-            ftp.storbinary("STOR " + target + name, io.BytesIO(b"private-path-probe"))
-            uploaded.append(name)
-        for name in markers:
-            status, _ = fetch(preview + "/" + name)
-            if status not in (403, 404):
-                kind = "environment" if name.startswith(".env") else "storage"
-                raise RuntimeError(f"Protected {kind} path returned HTTP {status}; access must be denied before transferring private files.")
+        status, body = fetch(preview + "/" + name)
+        if status != 200 or body != suffix.encode():
+            raise RuntimeError(f"PHP execution could not be verified at the document root (HTTP {status}).")
     finally:
-        for name in uploaded:
-            ftp.delete(target + name)
+        ftp.delete(target + name)
+
+
+def verify_guarded_config(preview: str, fetch=public_status) -> None:
+    status, body = fetch(preview + "/app/runtime-config.php")
+    if status not in (403, 404) and not (status == 200 and body == b""):
+        raise RuntimeError(f"Direct access to the guarded configuration was not denied (HTTP {status}).")
 
 
 def publish(files: dict[str, bytes]) -> None:
@@ -293,8 +326,10 @@ def publish(files: dict[str, bytes]) -> None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         backup = target + "storage/deploy-backups/" + stamp + "/"
         ensure_remote_directory(ftp, target)
-        if ".env" in files:
-            files[".env"] = with_stable_app_key(files[".env"], retrieve(ftp, target + ".env"))
+        legacy_env = retrieve(ftp, target + ".env")
+        if "app/runtime-config.php" in files:
+            previous = config_as_env(retrieve(ftp, target + "app/runtime-config.php")) or legacy_env
+            files["app/runtime-config.php"] = runtime_php(with_stable_app_key(files["app/runtime-config.php"], previous))
 
         # Read the existing release before changing any public files.
         backups: dict[str, bytes] = {}
@@ -302,6 +337,8 @@ def publish(files: dict[str, bytes]) -> None:
             existing = retrieve(ftp, target + relative)
             if existing is not None:
                 backups[relative] = existing
+        if legacy_env is not None:
+            backups[".env"] = legacy_env
 
         def restore_access_rules() -> None:
             for relative in ("storage/.htaccess", ".htaccess"):
@@ -314,7 +351,7 @@ def publish(files: dict[str, bytes]) -> None:
                         if not str(exc).startswith("550"):
                             raise
 
-        # Install and verify access rules before writing any secrets or backups under the web root.
+        # Verify PHP execution before writing any secrets under the web root.
         try:
             upload_verified(ftp, target + ".htaccess", files[".htaccess"])
             ensure_remote_directory(ftp, target + "storage/")
@@ -324,7 +361,7 @@ def publish(files: dict[str, bytes]) -> None:
             restore_access_rules()
             raise
 
-        # Back up only paths this release replaces. Leave unrelated site files untouched.
+        # Store backups as PHP files that terminate before emitting their contents.
         try:
             if backups:
                 ensure_remote_directory(ftp, backup)
@@ -333,7 +370,7 @@ def publish(files: dict[str, bytes]) -> None:
                     remote_parent = backup + ("" if parent == "." else parent + "/")
                     if parent != ".":
                         ensure_remote_directory(ftp, remote_parent)
-                    upload_verified(ftp, backup + relative, content)
+                    upload_verified(ftp, backup + relative + ".php", protected_backup(content))
         except Exception:
             restore_access_rules()
             raise
@@ -349,6 +386,8 @@ def publish(files: dict[str, bytes]) -> None:
                     ensure_remote_directory(ftp, target + parent + "/")
                 touched.append(relative)
                 upload_verified(ftp, target + relative, content)
+                if relative == "app/runtime-config.php":
+                    verify_guarded_config(preview)
                 print(f"Uploaded and verified {relative} ({len(content)} bytes)")
         except Exception as exc:
             rollback_failed = False
@@ -368,6 +407,10 @@ def publish(files: dict[str, bytes]) -> None:
                 raise RuntimeError("Deployment failed and rollback was incomplete. Access protections remain installed. Restore the verified backup.") from exc
             restore_access_rules()
             raise
+        if legacy_env is not None:
+            ftp.delete(target + ".env")
+            if retrieve(ftp, target + ".env") is not None:
+                raise RuntimeError("The legacy environment file could not be removed.")
         print("Plain FTP deployment completed to the verified document root.")
     finally:
         try:
