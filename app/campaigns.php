@@ -3,6 +3,24 @@ declare(strict_types=1);
 
 function campaign_delivery_enabled(): bool { return envv('CAMPAIGN_DELIVERY_ENABLED','0')==='1'; }
 
+function campaign_tracking_link(array $campaign,array $lead): string {
+    if(empty($campaign['landing_page_id'])) return '';
+    $reference=['type'=>'campaign_link','tenant'=>(int)$campaign['tenant_id'],'campaign'=>(int)$campaign['campaign_id'],'lead'=>(int)$lead['lead_id'],'landing'=>(int)$campaign['landing_page_id']];
+    $token=secret_encrypt(json_encode($reference,JSON_THROW_ON_ERROR));
+    return rtrim(envv('APP_URL'),'/').'/?'.http_build_query(['campaign_link'=>$token],'','&',PHP_QUERY_RFC3986);
+}
+
+function campaign_tracking_reference(string $token): ?array {
+    if($token==='' || strlen($token)>1024) return null;
+    $data=json_decode(secret_decrypt($token),true);
+    if(!is_array($data)||($data['type']??'')!=='campaign_link') return null;
+    foreach(['tenant','campaign','lead','landing'] as $key) if(!isset($data[$key])||!is_int($data[$key])||$data[$key]<1) return null;
+    $q=db()->prepare("SELECT c.id campaign_id,c.tenant_id,c.channel,p.id landing_id,p.slug landing_slug,t.slug tenant_slug FROM campaigns c JOIN landing_pages p ON p.id=c.landing_page_id AND p.tenant_id=c.tenant_id AND p.active=1 JOIN tenants t ON t.id=c.tenant_id JOIN leads l ON l.id=? AND l.tenant_id=c.tenant_id WHERE c.id=? AND c.tenant_id=? AND p.id=? AND EXISTS (SELECT 1 FROM deliveries d WHERE d.tenant_id=c.tenant_id AND d.campaign_id=c.id AND d.lead_id=l.id AND d.status IN ('processing','sent','submitted'))");
+    $q->execute([$data['lead'],$data['campaign'],$data['tenant'],$data['landing']]);
+    $row=$q->fetch();
+    return $row?:null;
+}
+
 function tenant_mail_config(int $tenant): array {
     $get=static fn(string $key,string $fallback=''): string => secret_decrypt(setting_get($tenant,$key)) ?: $fallback;
     return ['from'=>$get('mail_from',envv('MAIL_FROM')),'from_name'=>$get('mail_from_name',envv('MAIL_FROM_NAME','PubliStation')),'host'=>$get('smtp_host',envv('SMTP_HOST')),'port'=>(int)$get('smtp_port',envv('SMTP_PORT','587')),'username'=>$get('smtp_username',envv('SMTP_USERNAME')),'password'=>$get('smtp_password',envv('SMTP_PASSWORD')),'encryption'=>$get('smtp_encryption',envv('SMTP_ENCRYPTION','tls'))];
@@ -26,6 +44,11 @@ function queue_campaign(int $tenant,int $campaignId): array {
     $enabled=campaign_delivery_enabled();
     if($enabled && $campaign['channel']==='email' && tenant_mail_config($tenant)['from']==='') throw new RuntimeException('Configure um remetente de e-mail neste espaço ou defina MAIL_FROM.');
     if($enabled && $campaign['channel']==='whatsapp') { if(secret_decrypt(setting_get($tenant,'zapapi_token'))==='') throw new RuntimeException('Configure um token ZapAPI para este espaço.'); if(trim((string)$campaign['template_name'])==='') throw new RuntimeException('Campanhas de WhatsApp precisam de um modelo aprovado pela Meta.'); }
+    if(!empty($campaign['landing_page_id'])) {
+        $q=$pdo->prepare('SELECT id FROM landing_pages WHERE id=? AND tenant_id=? AND active=1'); $q->execute([$campaign['landing_page_id'],$tenant]);
+        if(!$q->fetchColumn()) throw new RuntimeException('Landing page da campanha não está ativa neste espaço.');
+        if($campaign['channel']==='whatsapp'&&!str_contains((string)$campaign['template_components'],'{campaign_link}')) throw new RuntimeException('Inclua {campaign_link} em um parâmetro do modelo WhatsApp para rastrear o acesso.');
+    }
     $contact=$campaign['channel']==='email'?'email':'phone';
     $sql="SELECT l.id FROM leads l WHERE l.tenant_id=? AND l.marketing_consent_at IS NOT NULL AND l.unsubscribed_at IS NULL AND l.`$contact` IS NOT NULL AND l.`$contact`<>'' AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.tenant_id=l.tenant_id AND d.campaign_id=? AND d.lead_id=l.id AND d.status IN ('sent','submitted','queued','processing'))";
     $q=$pdo->prepare($sql); $q->execute([$tenant,$campaignId]); $ids=array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN)); if(!$ids) throw new RuntimeException('Não há leads consentidos e elegíveis para esta campanha.');
@@ -58,26 +81,31 @@ function smtp_send(string $to,string $subject,string $body,string $unsubscribe,a
 }
 function send_campaign_delivery(array $campaign,array $lead): array {
     $pdo=db(); $unsubscribe=rtrim(envv('APP_URL',''),'/?').'/?unsubscribe='.rawurlencode((string)$lead['unsubscribe_token']);
+    $trackingLink=campaign_tracking_link($campaign,$lead);
     if($campaign['channel']==='email') {
         if(!valid_email_address((string)$lead['email'])) throw new RuntimeException('O endereço de e-mail do lead é inválido.');
         $subject=str_replace(["\r","\n"],'',(string)($campaign['subject']?:$campaign['name']));
         $config=tenant_mail_config((int)$campaign['tenant_id']);
-        if($config['host']!=='') smtp_send((string)$lead['email'],$subject,(string)$campaign['body'],$unsubscribe,$config);
+        $body=(string)$campaign['body'].($trackingLink!==''?"\n\nAcesse a oferta: ".$trackingLink:'');
+        if($config['host']!=='') smtp_send((string)$lead['email'],$subject,$body,$unsubscribe,$config);
         else {
             $from=$config['from']; if(!valid_email_address($from)) throw new RuntimeException('Remetente de e-mail inválido.'); $name=str_replace(["\r","\n"],'',$config['from_name']); $headers='From: =?UTF-8?B?'.base64_encode($name).'?= <'.$from.'>'."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nList-Unsubscribe: <".$unsubscribe.'>'."\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click";
-            if(!mail((string)$lead['email'],$subject,(string)$campaign['body']."\n\nCancelar inscrição: ".$unsubscribe,$headers)) throw new RuntimeException('A função mail() recusou o envio. Configure SMTP_HOST para usar SMTP autenticado.');
+            if(!mail((string)$lead['email'],$subject,$body."\n\nCancelar inscrição: ".$unsubscribe,$headers)) throw new RuntimeException('A função mail() recusou o envio. Configure SMTP_HOST para usar SMTP autenticado.');
         }
         return ['sent',null];
     }
     $token=secret_decrypt(setting_get((int)$campaign['tenant_id'],'zapapi_token')); if($token===''||!function_exists('curl_init')) throw new RuntimeException('Token ZapAPI ou extensão cURL ausente.');
-    $url=rtrim(envv('ZAPAPI_BASE_URL','https://zapapi.inf.br'),'/').'/v1/messages'; $template=['name'=>$campaign['template_name'],'language'=>['code'=>$campaign['template_language']?:'pt_BR']]; $components=parse_template_components((string)($campaign['template_components']??'')); if($components) $template['components']=$components; $payload=['to'=>preg_replace('/\D/','',(string)$lead['phone']),'type'=>'template','template'=>$template];
+    $url=rtrim(envv('ZAPAPI_BASE_URL','https://zapapi.inf.br'),'/').'/v1/messages'; $template=['name'=>$campaign['template_name'],'language'=>['code'=>$campaign['template_language']?:'pt_BR']]; $components=parse_template_components((string)($campaign['template_components']??''));
+    if($trackingLink!=='') foreach($components as &$component) foreach($component['parameters'] as &$parameter) $parameter['text']=str_replace('{campaign_link}',$trackingLink,$parameter['text']);
+    unset($component,$parameter);
+    if($components) $template['components']=$components; $payload=['to'=>preg_replace('/\D/','',(string)$lead['phone']),'type'=>'template','template'=>$template];
     $ch=curl_init($url); curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>20,CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$token,'Idempotency-Key: publistation-'.$campaign['campaign_id'].'-'.$lead['lead_id'],'Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode($payload,JSON_UNESCAPED_UNICODE)]); $resp=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); $networkError=curl_error($ch); curl_close($ch);
     if(($code===200||$code===202) && $resp) { $data=json_decode((string)$resp,true); return ['submitted',(string)($data['job_id']??$data['id']??'')?:null]; }
     throw new RuntimeException('ZapAPI rejeitou o envio (HTTP '.$code.'). '.$networkError);
 }
 function run_campaign_worker(int $limit=25): array {
     if(!campaign_delivery_enabled()) return ['claimed'=>0,'sent'=>0,'failed'=>0,'disabled'=>true];
-    $limit=max(1,min(100,$limit)); $pdo=db(); $q=$pdo->query("SELECT d.id delivery_id,d.tenant_id,d.campaign_id,d.lead_id,c.name,c.channel,c.subject,c.body,c.template_name,c.template_language,c.template_components,c.status campaign_status,l.email,l.phone,l.unsubscribe_token FROM deliveries d JOIN campaigns c ON c.id=d.campaign_id AND c.tenant_id=d.tenant_id JOIN leads l ON l.id=d.lead_id AND l.tenant_id=d.tenant_id WHERE d.status='queued' AND c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW()) AND l.marketing_consent_at IS NOT NULL AND l.unsubscribed_at IS NULL ORDER BY d.id ASC LIMIT ".$limit);
+    $limit=max(1,min(100,$limit)); $pdo=db(); $q=$pdo->query("SELECT d.id delivery_id,d.tenant_id,d.campaign_id,d.lead_id,c.name,c.channel,c.subject,c.body,c.template_name,c.template_language,c.template_components,c.landing_page_id,c.status campaign_status,l.email,l.phone,l.unsubscribe_token FROM deliveries d JOIN campaigns c ON c.id=d.campaign_id AND c.tenant_id=d.tenant_id JOIN leads l ON l.id=d.lead_id AND l.tenant_id=d.tenant_id WHERE d.status='queued' AND c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW()) AND l.marketing_consent_at IS NOT NULL AND l.unsubscribed_at IS NULL ORDER BY d.id ASC LIMIT ".$limit);
     $rows=$q->fetchAll(); $sent=0;$failed=0;
     foreach($rows as $row) {
         $claim=$pdo->prepare("UPDATE deliveries SET status='processing',claimed_at=NOW(),last_attempt_at=NOW(),attempts=attempts+1 WHERE id=? AND status='queued'"); $claim->execute([$row['delivery_id']]); if($claim->rowCount()!==1) continue;

@@ -58,6 +58,8 @@ Na hospedagem deste projeto foi cadastrada uma tarefa CLI diária às 02:01 no h
 php /home/<LOGIN_FTP>/public_html/worker.php --limit=25 --municipal-limit=1 --automation-limit=1
 ```
 
+Links de campanha são gerados com a chave da aplicação e atribuem cliques, capturas e reservas à campanha e ao tenant. Para WhatsApp, o modelo aprovado precisa aceitar o parâmetro com `{campaign_link}`. Aberturas de e-mail e confirmações de entrega da Meta exigem integrações adicionais.
+
 O worker processa no máximo 100 entregas por execução, com 25 como padrão, e uma pesquisa municipal por ciclo. Pesquisas municipais usam cota da Brave Search API. Configure uma chave válida antes de enfileirar cidades. O arquivo `worker.php` aceita apenas CLI. A rota HTTPS autenticada usa o mesmo bloqueio de execução simultânea. A tela do radar mostra a última conclusão do processador.
 
 ## Verificação e recuperação

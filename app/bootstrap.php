@@ -46,7 +46,7 @@ function db(): PDO {
 function migrate(PDO $pdo): void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INT PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $version=(int)$pdo->query('SELECT COALESCE(MAX(version),0) FROM schema_migrations')->fetchColumn();
-    if ($version>=9) return;
+    if ($version>=10) return;
     $sql = [
       "CREATE TABLE IF NOT EXISTS tenants (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(160) NOT NULL, slug VARCHAR(180) NOT NULL UNIQUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
       "CREATE TABLE IF NOT EXISTS users (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL, password_hash VARCHAR(255) NOT NULL, role VARCHAR(24) NOT NULL DEFAULT 'owner', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_user_email (tenant_id,email), FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -118,6 +118,18 @@ function migrate(PDO $pdo): void {
         if(!(int)$q->fetchColumn()) $pdo->exec("ALTER TABLE municipal_search_jobs ADD COLUMN origin VARCHAR(16) NOT NULL DEFAULT 'manual' AFTER target_year");
         $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (9)');
     }
+    if($version<10) {
+        $columns=[['campaigns','landing_page_id','BIGINT UNSIGNED NULL'],['leads','campaign_id','BIGINT UNSIGNED NULL'],['tracking_events','campaign_id','BIGINT UNSIGNED NULL']];
+        $check=$pdo->prepare('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?');
+        foreach($columns as [$table,$column,$definition]) {
+            $check->execute([$table,$column]);
+            if(!(int)$check->fetchColumn()) {
+                try { $pdo->exec("ALTER TABLE `$table` ADD COLUMN `$column` $definition"); }
+                catch(PDOException $e) { if((int)($e->errorInfo[1]??0)!==1060) throw $e; }
+            }
+        }
+        $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (10)');
+    }
 }
 function h(?string $v): string { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function current_user(): ?array { return $_SESSION['user'] ?? null; }
@@ -145,10 +157,10 @@ function activity(string $kind, int $id, string $action, array $details=[]): voi
     $q=db()->prepare('INSERT INTO activity_log(tenant_id,user_id,entity_type,entity_id,action,details) VALUES(?,?,?,?,?,?)');
     $q->execute([$tenant,$user['id']??null,$kind,$id?:null,$action,json_encode($details,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)]);
 }
-function track_event(int $tenant,string $page,string $type,?int $leadId=null): void {
+function track_event(int $tenant,string $page,string $type,?int $leadId=null,?int $campaignId=null): void {
     if(!$tenant) return; $ref=(string)($_SERVER['HTTP_REFERER']??''); $host=$ref!==''?parse_url($ref,PHP_URL_HOST):null;
-    $q=db()->prepare('INSERT INTO tracking_events(tenant_id,page_slug,lead_id,event_type,utm_source,utm_medium,utm_campaign,referrer_host) VALUES(?,?,?,?,?,?,?,?)');
-    $q->execute([$tenant,$page?:null,$leadId,$type,substr((string)($_GET['utm_source']??''),0,160)?:null,substr((string)($_GET['utm_medium']??''),0,160)?:null,substr((string)($_GET['utm_campaign']??''),0,160)?:null,$host?substr((string)$host,0,190):null]);
+    $q=db()->prepare('INSERT INTO tracking_events(tenant_id,page_slug,lead_id,campaign_id,event_type,utm_source,utm_medium,utm_campaign,referrer_host) VALUES(?,?,?,?,?,?,?,?,?)');
+    $q->execute([$tenant,$page?:null,$leadId,$campaignId,$type,substr((string)($_GET['utm_source']??''),0,160)?:null,substr((string)($_GET['utm_medium']??''),0,160)?:null,substr((string)($_GET['utm_campaign']??''),0,160)?:null,$host?substr((string)$host,0,190):null]);
 }
 
 if (PHP_SAPI !== 'cli' && !defined('PUBLISTATION_WORKER_REQUEST') && session_status() !== PHP_SESSION_ACTIVE) {

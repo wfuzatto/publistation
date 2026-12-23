@@ -4,7 +4,9 @@ require dirname(__DIR__).'/app/bootstrap.php';
 require dirname(__DIR__).'/app/opportunity.php';
 $pdo=db(); $tests=0;
 function assert_qa(bool $condition,string $name): void { global $tests; $tests++; if(!$condition) throw new RuntimeException('FAIL '.$name); echo 'PASS '.$name.PHP_EOL; }
-assert_qa((int)$pdo->query('SELECT MAX(version) FROM schema_migrations')->fetchColumn()>=9,'migrações aplicadas');
+assert_qa((int)$pdo->query('SELECT MAX(version) FROM schema_migrations')->fetchColumn()>=10,'migrações aplicadas');
+$q=$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND ((table_name='campaigns' AND column_name='landing_page_id') OR (table_name='leads' AND column_name='campaign_id') OR (table_name='tracking_events' AND column_name='campaign_id'))");
+assert_qa((int)$q->fetchColumn()===3,'colunas de atribuição de campanha disponíveis');
 $q=$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='leads' AND column_name='marketing_consent_at'"); assert_qa((int)$q->fetchColumn()===1,'consentimento de marketing separado');
 $q=$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='campaigns' AND column_name='template_components'"); assert_qa((int)$q->fetchColumn()===1,'variáveis de template WhatsApp disponíveis');
 foreach(['tenants','users','hotels','cities','events','opportunities','leads','campaigns','deliveries','landing_pages','bookings','activity_log','tracking_events','municipal_search_jobs','opportunity_automation'] as $table) { $q=$pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?'); $q->execute([$table]); assert_qa((int)$q->fetchColumn()===1,'tabela '.$table); }

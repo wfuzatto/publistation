@@ -12,7 +12,7 @@ C:\xampp\php\php.exe tests\qa.php
 python tests\http_smoke.py
 ```
 
-`unit.php` verifica calendário, datas municipais, estados, distância, antecedência, emendas prováveis, score com histórico por cidade, permissões, cifra, e-mail e componentes de template WhatsApp. `qa.php` verifica schema e isolamento entre tenants sem manter fixtures. `http_smoke.py` valida cadastro de mais de um tenant, páginas, landing page, consentimentos separados, captura de cidade de origem, prévia de campanha, descadastro, reserva, receita atribuída, ranking por cidade e bloqueio de vínculo entre tenants. `provider_smoke.php` envia uma campanha de e-mail e outra de WhatsApp para mocks locais, incluindo variáveis de template.
+`unit.php` verifica calendário, datas municipais, estados, distância, antecedência, emendas prováveis, score com histórico por cidade, permissões, cifra, e-mail e componentes de template WhatsApp. `qa.php` verifica schema e isolamento entre tenants sem manter fixtures. `http_smoke.py` valida cadastro de mais de um tenant, páginas, landing page, consentimentos separados, captura de cidade de origem, prévia de campanha, link rastreado, clique, conversão, descadastro, reserva, receita atribuída, ranking por cidade e bloqueio de vínculo entre tenants. `provider_smoke.php` envia uma campanha de e-mail e outra de WhatsApp para mocks locais, incluindo variáveis de template.
 
 ## Fluxo web manual
 
@@ -32,7 +32,7 @@ python tests\http_smoke.py
 
 ## Teste isolado de WhatsApp
 
-Para QA local, os mocks `tests/mock_brave.php`, `tests/mock_zapapi.php` e `tests/mock_smtp.php` não alcançam provedores reais. O teste de provedor usa um token fictício, valida `Idempotency-Key`, envia componentes JSON do modelo WhatsApp e confirma `submitted` para a aceitação assíncrona da ZapAPI. O e-mail usa o servidor SMTP local de teste. Não use esses mocks em produção.
+Para QA local, os mocks `tests/mock_brave.php`, `tests/mock_zapapi.php` e `tests/mock_smtp.php` não alcançam provedores reais. O teste de provedor usa um token fictício, valida `Idempotency-Key`, substitui o link rastreado nos componentes JSON do modelo WhatsApp e confirma `submitted` para a aceitação assíncrona da ZapAPI. O e-mail usa o servidor SMTP local de teste. Não use esses mocks em produção.
 
 ## Critérios de aceite de publicação
 

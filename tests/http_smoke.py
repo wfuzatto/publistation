@@ -4,7 +4,9 @@ import http.cookiejar
 import json
 import os
 import re
-from urllib.parse import urlencode
+import shutil
+import subprocess
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
@@ -71,12 +73,39 @@ public = request('/?' + query)
 confirmed = request('/?' + query, {'_csrf': csrf(public), 'landing': tenant_slug + '/http-smoke', 'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke', 'name': 'QA HTTP Campaign Opt-in', 'email': 'optin@http-smoke.test', 'phone': '', 'origin_city': 'Campinas', 'consent': '1', 'marketing_consent': '1', 'website': ''})
 assert 'Contato recebido' in confirmed, 'Marketing opt-in lead capture did not confirm: '+repr(last_response)+' '+repr(confirmed[:1600])
 campaign_form = request('/?page=campaigns')
-request('/?page=campaigns', {'_csrf': csrf(campaign_form), 'action': 'save_campaign', 'name': 'HTTP smoke preview', 'channel': 'email', 'subject': 'Smoke', 'body': 'Test preview', 'template_name': '', 'template_language': 'pt_BR', 'scheduled_at': ''})
+landing_option = re.search(r'<option value="(\d+)">HTTP smoke offer</option>', campaign_form)
+assert landing_option, 'Campaign landing selection missing'
+request('/?page=campaigns', {'_csrf': csrf(campaign_form), 'action': 'save_campaign', 'name': 'HTTP smoke preview', 'channel': 'email', 'subject': 'Smoke', 'body': 'Test preview', 'template_name': '', 'template_language': 'pt_BR', 'scheduled_at': '', 'landing_page_id': landing_option.group(1)})
 campaigns = request('/?page=campaigns')
 campaign_id = re.search(r'name="campaign_id" value="(\d+)"', campaigns)
 assert campaign_id, 'Created campaign was not listed'
 preview = request('/?page=campaigns', {'_csrf': csrf(campaigns), 'action': 'send_campaign', 'campaign_id': campaign_id.group(1)})
 assert 'Prévia registrada para 1 contatos consentidos' in preview, 'Campaign preview did not filter on explicit marketing consent'
+php = os.environ.get('PUBLISTATION_PHP') or shutil.which('php') or r'C:\xampp\php\php.exe'
+fixture = r'''
+require 'app/bootstrap.php'; require 'app/campaigns.php';
+$database=envv('DB_DATABASE');
+if(!str_starts_with($database,'publistation_qa_') && $database!=='publistation_ci') exit(2);
+$pdo=db(); $q=$pdo->prepare("SELECT d.tenant_id,d.campaign_id,d.lead_id,c.landing_page_id,d.id FROM deliveries d JOIN campaigns c ON c.id=d.campaign_id AND c.tenant_id=d.tenant_id WHERE c.id=? AND d.status='preview' LIMIT 1");
+$q->execute([(int)$argv[1]]); $row=$q->fetch(); if(!$row) exit(3);
+$pdo->prepare("UPDATE deliveries SET status='sent' WHERE id=?")->execute([$row['id']]);
+echo campaign_tracking_link($row,$row);
+'''
+tracked_url = subprocess.check_output([php, '-r', fixture, '--', campaign_id.group(1)], text=True, encoding='utf-8').strip()
+assert tracked_url.startswith(base + '/?campaign_link='), 'Tracked campaign link was not generated'
+tracked = request(tracked_url[len(base):])
+redirected = urlsplit(last_response['url'])
+parameters = parse_qs(redirected.query)
+assert parameters.get('ref') and parameters.get('utm_campaign') == ['campaign_' + campaign_id.group(1)], 'Campaign click attribution missing'
+tracked_capture = request(redirected.path + '?' + redirected.query, {'_csrf': csrf(tracked), 'landing': tenant_slug + '/http-smoke', 'ref': parameters['ref'][0], 'name': 'QA HTTP Tracked', 'email': 'tracked@http-smoke.test', 'consent': '1', 'website': ''})
+assert 'Contato recebido' in tracked_capture, 'Tracked landing capture failed'
+campaigns = request('/?page=campaigns')
+assert '1 cliques' in campaigns and '1 conversões' in campaigns, 'Campaign click or conversion statistics missing'
+try:
+    request('/?campaign_link=invalid')
+    raise AssertionError('Invalid tracking token was accepted')
+except HTTPError as exc:
+    assert exc.code == 404, 'Invalid tracking token did not return 404'
 leads = request('/?page=leads')
 assert 'Campinas' in leads, 'CRM did not show the landing lead origin city'
 manual = request('/?page=leads', {'_csrf': csrf(leads), 'action': 'save_lead', 'name': 'QA Manual Without Opt-in', 'email': 'manual-no-optin@http-smoke.test', 'phone': '', 'origin_city': 'Santos', 'notes': 'Consentimento ausente deve permanecer desligado'})
@@ -96,6 +125,12 @@ booking = request('/?page=funnel', {'_csrf': csrf(funnel), 'action': 'save_booki
 assert 'Reserva registrada para atribuição' in booking and 'QA-BOOKING-0001' in booking, 'Booking attribution did not persist'
 dashboard = request('/?page=dashboard')
 assert 'R$ 1.234,50' in dashboard, 'Attributed booking revenue was not reflected on the dashboard'
+funnel = request('/?page=funnel')
+tracked_lead = re.search(r'<option value="(\d+)">QA HTTP Tracked · tracked@http-smoke\.test</option>', funnel)
+assert tracked_lead, 'Tracked lead missing from funnel'
+request('/?page=funnel', {'_csrf': csrf(funnel), 'action': 'save_booking', 'reference_code': 'QA-TRACKED-BOOKING', 'lead_id': tracked_lead.group(1), 'amount': '123.45', 'checkin': '2027-01-05', 'checkout': '2027-01-07', 'source': 'campaign'})
+campaigns = request('/?page=campaigns')
+assert 'R$ 123,45 em reservas atribuídas' in campaigns, 'Campaign booking revenue was not attributed'
 settings = request('/?page=settings')
 city_saved = request('/?page=settings', {'_csrf': csrf(settings), 'action': 'add_city', 'city': 'Campinas', 'state': 'SP', 'distance_km': '95', 'population': '1139000', 'latitude': '', 'longitude': ''})
 assert 'Cidade adicionada à área de prospecção' in city_saved, 'Origin city was not added to opportunity search'
