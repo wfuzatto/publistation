@@ -6,7 +6,7 @@ Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A a
 
 - Cadastro inicial e autoatendimento para criar novos espaços de hotel, gestão de equipe com perfis e separação de registros por tenant. Senhas de equipe obrigam troca no primeiro login.
 - Hotel, coordenadas, raio configurável e descoberta de localidades próximas usando OpenStreetMap Overpass.
-- Radar de oportunidades com feriados nacionais consultados na BrasilAPI e calendário local de contingência, datas de interesse hoteleiro e eventos municipais.
+- Radar de oportunidades com feriados nacionais consultados na BrasilAPI e calendário local de contingência, datas de interesse hoteleiro, eventos municipais e sinal explicável de possível emenda de terça ou quinta-feira.
 - Fila automática para pesquisar feriados municipais de todas as cidades com UF conhecida no raio. O cron processa as pesquisas e guarda URL/trecho como candidatos pendentes de revisão. A busca individual continua disponível.
 - Antecedência de campanha calculada por categoria e distância, com score e justificativa para cada oportunidade.
 - CRM com cidade de origem opcional, UTMs, autorização de contato, descadastro e etapas do funil. Reservas atribuídas alimentam o sinal de cidades com histórico conhecido.

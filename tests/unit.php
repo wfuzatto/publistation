@@ -24,7 +24,9 @@ check(calibrated_lead_days('municipal',0,30)===45&&calibrated_lead_days('municip
 check(score_opportunity('municipal',10,'verified',100000)>score_opportunity('municipal',220,'needs_review',null),'score favorece proximidade e fonte validada');
 check(normalized_city_key('São Paulo')===normalized_city_key('Sao Paulo'),'origens de cidade são comparadas sem diferenças de acento');
 check(origin_booking_points(8)===13&&origin_booking_points(null)===0,'contribuição histórica por cidade é limitada e reproduzível');
+check(weekend_window_context('2027-01-14')!==null&&weekend_opportunity_points('2027-01-14')===5&&weekend_window_context('2027-01-13')===null&&weekend_window_context('2027-01-14','hotel')===null,'feriado de terça ou quinta reconhece emenda provável sem presumir folga nem tratar gatilho como feriado');
 check(score_opportunity('national',40,'national',400000,8)>score_opportunity('national',40,'national',400000,null),'histórico de reservas por cidade prioriza mercados conhecidos');
+check(score_opportunity('national',40,'national',400000,null,5)>score_opportunity('national',40,'national',400000,null,0),'janela de potencial emenda aumenta a prioridade com peso limitado');
 check(role_allows_action('sales','save_booking')&&role_allows_action('sales','unsubscribe_lead')&&!role_allows_action('sales','send_campaign'),'permissões separadas para vendas e marketing');
 check(role_allows_action('owner','create_team_user')&&!role_allows_action('manager','create_team_user'),'gerenciamento de equipe reservado ao proprietário');
 $cipher=secret_encrypt('chave-de-teste'); check(secret_decrypt($cipher)==='chave-de-teste','criptografia autenticada de chaves');

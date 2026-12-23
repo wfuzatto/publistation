@@ -101,6 +101,7 @@ generated = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'acti
 assert 'oportunidades recalculadas' in generated, 'Opportunity engine did not recalculate city priorities'
 opportunities = request('/?page=opportunities')
 assert 'QA origin ranking date' in opportunities and '1 reservas atribuídas com origem nesta cidade nos últimos 24 meses' in opportunities, 'Opportunity rationale did not use attributed booking history by origin city'
+assert 'Possível emenda na sexta-feira' in opportunities and '5 de 5 pontos de janela' in opportunities, 'Opportunity engine did not identify a potential long weekend bridge'
 request('/', {'_csrf': csrf(dashboard), 'action': 'logout'})
 registration = request('/?page=register')
 assert 'Prepare seu espaço' in registration, 'Multi-tenant signup page missing'
@@ -113,4 +114,4 @@ cross_tenant_booking = request('/?page=funnel', {'_csrf': csrf(second_funnel), '
 assert 'Lead não pertence a este espaço' in cross_tenant_booking, 'Booking could reference a lead from another tenant'
 second_funnel = request('/?page=funnel')
 assert 'Sem reservas registradas' in second_funnel and 'QA-BOOKING-0001' not in second_funnel, 'Booking from another tenant leaked into the second funnel'
-print('PASS health, tenant signup and isolation, authenticated pages, municipal worker queue, privacy notice, origin-city capture, separate opt-ins, campaign preview, CRM revocation, booking validation, revenue attribution, origin-city opportunity ranking and cross-tenant booking rejection')
+print('PASS health, tenant signup and isolation, authenticated pages, municipal worker queue, privacy notice, origin-city capture, separate opt-ins, campaign preview, CRM revocation, booking validation, revenue attribution, city ranking, long-weekend bridge detection and cross-tenant booking rejection')

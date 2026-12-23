@@ -33,6 +33,16 @@ function holiday_candidate_dates(string $text,int $year): array {
     if(preg_match_all('/\b(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{4}))?\b/',$text,$matches,PREG_SET_ORDER)) foreach($matches as $m) { $y=(int)($m[3]??$year); $day=(int)$m[1]; $month=(int)$m[2]; if($y===$year&&checkdate($month,$day,$year)) $dates[]=sprintf('%04d-%02d-%02d',$year,$month,$day); }
     return array_values(array_unique($dates));
 }
+function weekend_window_context(string $date,string $category='national'): ?string {
+    if($category==='hotel') return null;
+    $parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date); if(!$parsed||$parsed->format('Y-m-d')!==$date) return null;
+    return match((int)$parsed->format('N')) {1=>'Data na segunda-feira, conectada ao fim de semana; confirme os calendários de trabalho das cidades de origem.',2=>'Possível emenda na segunda-feira para a data de terça-feira; confirme os calendários de trabalho das cidades de origem.',4=>'Possível emenda na sexta-feira para a data de quinta-feira; confirme os calendários de trabalho das cidades de origem.',5=>'Data na sexta-feira, conectada ao fim de semana; confirme os calendários de trabalho das cidades de origem.',default=>null};
+}
+function weekend_opportunity_points(string $date,string $category='national'): int {
+    if($category==='hotel') return 0;
+    $parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date); if(!$parsed||$parsed->format('Y-m-d')!==$date) return 0;
+    return in_array((int)$parsed->format('N'),[2,4],true)?5:(in_array((int)$parsed->format('N'),[1,5],true)?3:0);
+}
 function search_municipal_holidays(string $apiKey,string $city,string $state,int $year): array {
     if($apiKey===''||!function_exists('curl_init')) throw new RuntimeException('Configure a chave da Brave Search API e habilite cURL para pesquisar feriados municipais.');
     $query='feriados municipais '.$city.' '.$state.' '.$year.' prefeitura lei municipal calendário oficial';
@@ -107,13 +117,13 @@ function observed_booking_median(int $tenant): ?int {
     $q=db()->prepare('SELECT DATEDIFF(checkin,DATE(created_at)) AS lead_days FROM bookings WHERE tenant_id=? AND checkin IS NOT NULL AND checkin>DATE(created_at) AND created_at>=DATE_SUB(NOW(),INTERVAL 24 MONTH) ORDER BY lead_days'); $q->execute([$tenant]); $values=array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN));
     if(count($values)<3) return null; $middle=(int)floor(count($values)/2); return count($values)%2?$values[$middle]:(int)round(($values[$middle-1]+$values[$middle])/2);
 }
-function score_opportunity(string $category, float $distance, string $verification, ?int $population, ?int $originBookings=null): int {
+function score_opportunity(string $category, float $distance, string $verification, ?int $population, ?int $originBookings=null, int $weekendPoints=0): int {
     $distanceScore=max(0,(int)round(35*(1-$distance/250)));
     $eventScore=match($category) {'municipal'=>25,'hotel'=>28,default=>22};
     $confidence=$verification==='verified'?20:($verification==='national'?20:8);
     $market=$population ? min(5,(int)round(log10(max(1,$population)))) : 2;
     $history=origin_booking_points($originBookings);
-    return min(100,$distanceScore+$eventScore+$confidence+$market+$history);
+    return min(100,$distanceScore+$eventScore+$confidence+$market+$history+max(0,min(5,$weekendPoints)));
 }
 function generate_opportunities(int $tenant, int $hotelId): int {
     $pdo=db(); $q=$pdo->prepare('SELECT * FROM hotels WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$hotelId]); $hotel=$q->fetch(); if(!$hotel) return 0;
@@ -136,11 +146,14 @@ function generate_opportunities(int $tenant, int $hotelId): int {
         $distance=(float)$city['distance_km']; if($distance>(int)$hotel['radius_km']) continue;
         $verification=$event['verification'] ?? 'national'; $days=calibrated_lead_days($event['category'],$distance,$observedMedian); $start=(new DateTimeImmutable($event['date']))->modify('-'.$days.' days');
         $originBookings=$bookingHistory[normalized_city_key((string)$city['name'])]??null;
-        $score=score_opportunity($event['category'],$distance,$verification,isset($city['population'])?(int)$city['population']:null,$originBookings);
+        $weekendContext=weekend_window_context((string)$event['date'],(string)$event['category']); $weekendPoints=weekend_opportunity_points((string)$event['date'],(string)$event['category']);
+        $score=score_opportunity($event['category'],$distance,$verification,isset($city['population'])?(int)$city['population']:null,$originBookings,$weekendPoints);
         $history=$observedMedian!==null?'; mediana recente entre reserva e check-in de '.$observedMedian.' dias':' ; ainda sem histórico suficiente de reservas para calibrar a antecedência';
         $historyPoints=origin_booking_points($originBookings);
         $cityHistory=$originBookings===null?'histórico de reserva por origem indisponível (0 de 15 pontos)':$originBookings.' reservas atribuídas com origem nesta cidade nos últimos 24 meses ('.$historyPoints.' de 15 pontos de histórico)';
-        $reason=sprintf('Cidade a %.1f km do hotel; evento %s; preparação recomendada de %d dias%s; %s; %s.', $distance, $event['category']==='municipal'?'municipal':($event['category']==='hotel'?'de demanda hoteleira':'nacional'), $days, $history, $cityHistory, $verification==='verified'?'fonte municipal validada':'confirme a fonte e a disponibilidade antes de investir');
+        $weekendWhy=$weekendContext!==null?'; '.$weekendContext.' ('.$weekendPoints.' de 5 pontos de janela)':'';
+        $sourceWhy=$verification==='national'?'calendário nacional':($verification==='verified'?'fonte do evento verificada':'confirme a fonte e a disponibilidade antes de investir');
+        $reason=sprintf('Cidade a %.1f km do hotel; evento %s; preparação recomendada de %d dias%s%s; %s; %s.', $distance, $event['category']==='municipal'?'municipal':($event['category']==='hotel'?'de demanda hoteleira':'nacional'), $days, $history, $weekendWhy, $cityHistory, $sourceWhy);
         $insert->execute([$tenant,$hotelId,$event['id']??null,$city['name'],$city['state'],$event['name'],$event['date'],$distance,$score,$start->format('Y-m-d'),$days,$reason]); $count++;
     }
     return $count;
