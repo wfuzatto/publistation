@@ -75,6 +75,7 @@ jobs:
           echo "$worker_result"
           echo "$worker_result" | python3 -c 'import json,sys; result=json.load(sys.stdin)["municipal_search"]; assert result["completed"] == 1 and result["candidates"] == 1, result'
           python3 bin/ftp_deploy.py --dry-run
+          python3 tests/ftp_deploy_test.py
 
   deploy:
     needs: quality-gates
@@ -111,7 +112,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, sys
-          required = ['FTP_HOST', 'FTP_USERNAME', 'FTP_PASSWORD', 'APP_URL', 'APP_KEY', 'DB_HOST', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD']
+          required = ['FTP_HOST', 'FTP_USERNAME', 'FTP_PASSWORD', 'APP_URL', 'DB_HOST', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD']
           missing = [key for key in required if not os.environ.get(key)]
           if missing:
               print('Missing required GitHub Actions configuration values: ' + ', '.join(missing), file=sys.stderr)
@@ -119,8 +120,8 @@ jobs:
           if not os.environ['APP_URL'].startswith('https://'):
               print('APP_URL must use HTTPS.', file=sys.stderr)
               sys.exit(1)
-          if len(os.environ['APP_KEY']) < 32:
-              print('APP_KEY must contain at least 32 characters.', file=sys.stderr)
+          if os.environ.get('APP_KEY') and len(os.environ['APP_KEY']) < 32:
+              print('APP_KEY must contain at least 32 characters when supplied.', file=sys.stderr)
               sys.exit(1)
           if os.environ.get('CAMPAIGN_DELIVERY_ENABLED', '0') not in ('0', '1'):
               print('CAMPAIGN_DELIVERY_ENABLED must be 0 or 1.', file=sys.stderr)
@@ -129,6 +130,9 @@ jobs:
               if '\n' in os.environ[key] or '\r' in os.environ[key]:
                   print(key + ' must be a single line.', file=sys.stderr)
                   sys.exit(1)
+          if os.environ.get('APP_KEY') and ('\n' in os.environ['APP_KEY'] or '\r' in os.environ['APP_KEY']):
+              print('APP_KEY must be a single line.', file=sys.stderr)
+              sys.exit(1)
           print('FTP, site URL and database configuration are present.')
           PY
       - name: Generate private runtime configuration

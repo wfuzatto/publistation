@@ -71,3 +71,5 @@ jobs:
           echo "$worker_result" | python3 -c 'import json,sys; result=json.load(sys.stdin)["municipal_search"]; assert result["completed"] == 1 and result["candidates"] == 1, result'
       - name: Validate FTP release manifest
         run: python3 bin/ftp_deploy.py --dry-run
+      - name: Test stable runtime key handling
+        run: python3 tests/ftp_deploy_test.py

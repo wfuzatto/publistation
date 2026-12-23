@@ -6,7 +6,9 @@ import argparse
 import ftplib
 import hashlib
 import io
+import json
 import os
+import secrets
 from pathlib import Path, PurePosixPath
 from datetime import datetime, timezone
 
@@ -40,6 +42,39 @@ def release_files(runtime_env: str | None) -> dict[str, bytes]:
             raise RuntimeError(f"Runtime file is missing: {relative.as_posix()}")
         files[relative.as_posix()] = path.read_bytes()
     return files
+
+
+def env_value(content: bytes | None, key: str) -> str:
+    if content is None:
+        return ""
+    for line in content.decode("utf-8-sig").splitlines():
+        if line.startswith(key + "="):
+            raw = line.split("=", 1)[1].strip()
+            try:
+                value = json.loads(raw)
+            except json.JSONDecodeError:
+                value = raw.strip("\"'")
+            return value if isinstance(value, str) else str(value)
+    return ""
+
+
+def with_stable_app_key(runtime_env: bytes, existing_env: bytes | None) -> bytes:
+    requested_key = env_value(runtime_env, "APP_KEY")
+    previous_key = env_value(existing_env, "APP_KEY")
+    app_key = requested_key or previous_key or secrets.token_hex(32)
+    if len(app_key) < 32:
+        raise RuntimeError("APP_KEY must contain at least 32 characters.")
+    lines = runtime_env.decode("utf-8-sig").splitlines()
+    replacement = "APP_KEY=" + json.dumps(app_key, ensure_ascii=False)
+    found = False
+    for index, line in enumerate(lines):
+        if line.startswith("APP_KEY="):
+            lines[index] = replacement
+            found = True
+            break
+    if not found:
+        lines.append(replacement)
+    return ("\n".join(lines) + "\n").encode("utf-8")
 
 
 def deployment_path(value: str) -> str:
@@ -110,6 +145,8 @@ def publish(files: dict[str, bytes]) -> None:
         ftp.login(username, password)
         ftp.set_pasv(True)
         ensure_remote_directory(ftp, target)
+        if ".env" in files:
+            files[".env"] = with_stable_app_key(files[".env"], retrieve(ftp, target + ".env"))
 
         # Back up only paths this release will replace. Never remove unrelated site files.
         backups: dict[str, bytes] = {}
