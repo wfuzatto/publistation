@@ -32,6 +32,8 @@ RUNTIME_FILES = [
     Path("app/production_smoke.php"),
     Path("app/zapapi_sync.php"),
     Path("app/opportunity.php"),
+    Path("app/radar_discovery.php"),
+    Path("app/radar_panel.php"),
     Path("app/worker.php"),
     Path("app/pages.php"),
     Path("app/public_landing.php"),

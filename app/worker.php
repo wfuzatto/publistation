@@ -23,7 +23,8 @@ function run_worker_batch(int $deliveryLimit=25,int $municipalLimit=1,int $autom
         $result['gateway_sync']=$gateway;
         $result['opportunity_automation']=run_opportunity_automation_worker($automationLimit);
         $result['municipal_search']=run_municipal_search_worker($municipalLimit);
-        $failed=(int)($result['failed']??0)+(int)$gateway['failed']+(int)$result['opportunity_automation']['failed']+(int)$result['municipal_search']['failed'];
+        $result['radar_discovery']=run_radar_discovery_worker();
+        $failed=(int)($result['failed']??0)+(int)$gateway['failed']+(int)$result['opportunity_automation']['failed']+(int)$result['municipal_search']['failed']+(int)$result['radar_discovery']['failed'];
         $q=$pdo->prepare('UPDATE worker_heartbeat SET last_completed_at=NOW(),last_error=? WHERE id=1'); $q->execute([$failed>0?1:0]);
         return $result;
     } catch(Throwable $e) {

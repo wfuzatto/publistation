@@ -8,6 +8,7 @@ Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A a
 - Hotel, coordenadas, raio configurável e descoberta local de municípios com códigos IBGE, coordenadas de referência e população do Censo 2022.
 - Radar de oportunidades com feriados nacionais consultados na BrasilAPI e calendário local de contingência, datas de interesse hoteleiro, eventos municipais e sinal explicável de possível emenda de terça ou quinta-feira.
 - Automação optativa para pesquisar feriados municipais das cidades priorizadas no raio, com limite configurável. O cron processa as pesquisas e guarda URL/trecho como candidatos pendentes de revisão. A busca individual continua disponível.
+- Radar de eventos e notícias locais, com busca geral e por categoria, fontes revisáveis, impacto sobre a demanda e antecedência específica para notícias.
 - Antecedência de campanha calculada por categoria, distância e histórico disponível, com score e justificativa para cada oportunidade. O radar abre uma campanha direcionada à cidade e à UF, com data sugerida editável.
 - CRM com cidade de origem opcional, UTMs, autorização de contato, descadastro e etapas do funil. Reservas atribuídas alimentam o sinal de cidades com histórico conhecido.
 - Landing pages públicas de captura com consentimento separado para responder ao pedido e para receber marketing, aviso de privacidade, honeypot básico e registro de visitas/conversões.
@@ -73,6 +74,7 @@ Os mocks `tests/mock_brave.php`, `tests/mock_zapapi.php` e `tests/mock_smtp.php`
 
 - [Planejamento estratégico](docs/PLANEJAMENTO-ESTRATEGICO.md)
 - [Motor de oportunidades](docs/MOTOR-DE-OPORTUNIDADES.md)
+- [Radar de eventos e notícias](docs/RADAR-EVENTOS-E-NOTICIAS.md)
 - [Arquitetura, fontes e operação](docs/ARQUITETURA-E-OPERACAO.md)
 - [Plano de implantação Locaweb](docs/IMPLANTACAO-LOCAWEB.md)
 - [Roteiro de smoke test e QA](docs/QA-SMOKE-TEST.md)

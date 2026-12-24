@@ -39,6 +39,7 @@ if($page==='dashboard'):
  $q=$pdo->prepare('SELECT * FROM opportunities WHERE tenant_id=? ORDER BY campaign_start ASC,score DESC LIMIT 150');$q->execute([$tid]);$rows=$q->fetchAll();
  $q=$pdo->prepare('SELECT * FROM events WHERE tenant_id=? ORDER BY event_date ASC');$q->execute([$tid]);$events=$q->fetchAll();
  $q=$pdo->prepare('SELECT * FROM hotels WHERE tenant_id=?');$q->execute([$tid]);$hotel=$q->fetch();
+ require __DIR__.'/radar_panel.php';
  $q=$pdo->prepare('SELECT * FROM cities WHERE tenant_id=? AND hotel_id=? ORDER BY distance_km');$q->execute([$tid,$hotel['id']]);$cityRows=$q->fetchAll();
  $q=$pdo->prepare('SELECT city_name,state,MIN(distance_km) distance_km,ROUND(AVG(score)) avg_score,COUNT(*) event_count FROM opportunities WHERE tenant_id=? GROUP BY city_name,state ORDER BY avg_score DESC,distance_km ASC LIMIT 10');$q->execute([$tid]);$cityRanks=$q->fetchAll();$q=$pdo->prepare('SELECT status,COUNT(*) count FROM municipal_search_jobs WHERE tenant_id=? AND hotel_id=? GROUP BY status');$q->execute([$tid,(int)$hotel['id']]);$searchStats=$q->fetchAll(PDO::FETCH_KEY_PAIR);$q=$pdo->prepare("SELECT city_name,state,last_error FROM municipal_search_jobs WHERE tenant_id=? AND hotel_id=? AND status='failed' ORDER BY completed_at DESC LIMIT 5");$q->execute([$tid,(int)$hotel['id']]);$failedSearches=$q->fetchAll();
 ?>

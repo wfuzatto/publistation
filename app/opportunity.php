@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/radar_discovery.php';
 
 function computus_easter(int $year): DateTimeImmutable {
     $a=$year%19; $b=intdiv($year,100); $c=$year%100; $d=intdiv($b,4); $e=$b%4;
@@ -175,17 +176,27 @@ function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null,
     $q=$pdo->prepare("SELECT id,city_name,state,event_date,name,category,verification FROM events WHERE tenant_id=? AND hotel_id=? AND event_date BETWEEN ? AND ?");
     $q->execute([$tenant,$hotelId,$from->format('Y-m-d'),$to->format('Y-m-d')]);
     foreach($q->fetchAll() as $ev) $events[]=['id'=>(int)$ev['id'],'city'=>$ev['city_name'] ?: $hotel['city'],'state'=>$ev['state'] ?: $hotel['state'],'name'=>$ev['name'],'date'=>$ev['event_date'],'category'=>$ev['category'],'verification'=>$ev['verification']];
+    $q=$pdo->prepare("SELECT * FROM radar_signals WHERE tenant_id=? AND hotel_id=? AND review_status='approved'
+        AND starts_on IS NOT NULL AND ends_on>=? AND starts_on<=?");
+    $q->execute([$tenant,$hotelId,$from->format('Y-m-d'),$to->format('Y-m-d')]);
+    foreach($q->fetchAll() as $signal) $events[]=['name'=>$signal['title'],'date'=>max($from->format('Y-m-d'),$signal['starts_on']),
+        'category'=>'signal_'.$signal['kind'],'verification'=>'verified','signal'=>$signal];
     $ownTransaction=!$pdo->inTransaction(); if($ownTransaction) $pdo->beginTransaction();
     try {
     $del=$pdo->prepare("DELETE FROM opportunities WHERE tenant_id=? AND hotel_id=? AND status='suggested'"); $del->execute([$tenant,$hotelId]);
-    $insert=$pdo->prepare('INSERT INTO opportunities(tenant_id,hotel_id,event_id,city_name,state,event_name,event_date,distance_km,score,campaign_start,lead_days,rationale) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'); $count=0;
+    $insert=$pdo->prepare('INSERT INTO opportunities(tenant_id,hotel_id,event_id,city_name,state,event_name,event_date,distance_km,score,campaign_start,lead_days,rationale,radar_signal_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)'); $count=0;
     foreach($events as $event) foreach($cityRows as $city) {
+        $signal=$event['signal']??null;
+        if($signal && $signal['scope']==='origin' && (normalized_city_key($signal['city_name'])!==normalized_city_key($city['name']) || $signal['state']!==$city['state'])) continue;
         if(($event['scope']??'')==='state' && strtoupper((string)($city['state']??''))!==strtoupper((string)$hotel['state'])) continue;
         if($event['category']==='municipal' && isset($event['city']) && (normalized_city_key($event['city'])!==normalized_city_key($city['name']) || strtoupper((string)$event['state'])!==strtoupper((string)$city['state']))) continue;
         $distance=(float)$city['distance_km']; if($distance>(int)$hotel['radius_km']) continue;
-        $verification=$event['verification'] ?? 'national'; $days=calibrated_lead_days($event['category'],$distance,$observedMedian); $start=(new DateTimeImmutable($event['date']))->modify('-'.$days.' days');
+        $verification=$event['verification'] ?? 'national';
+        $days=$signal?radar_signal_lead_days($signal['kind'],$signal['topic'],$distance):calibrated_lead_days($event['category'],$distance,$observedMedian);
+        $start=(new DateTimeImmutable($event['date']))->modify('-'.$days.' days');
+        if($signal && $start<$from) $start=$from;
         $originBookings=booking_count_for_city($bookingHistory,(string)$city['name'],(string)$city['state']);
-        $weekendContext=weekend_window_context((string)$event['date'],(string)$event['category']); $weekendPoints=weekend_opportunity_points((string)$event['date'],(string)$event['category']);
+        $weekendContext=$signal?null:weekend_window_context((string)$event['date'],(string)$event['category']); $weekendPoints=$signal?0:weekend_opportunity_points((string)$event['date'],(string)$event['category']);
         $score=score_opportunity($event['category'],$distance,$verification,isset($city['population'])?(int)$city['population']:null,$originBookings,$weekendPoints);
         $history=$observedMedian!==null?'; mediana recente entre reserva e check-in de '.$observedMedian.' dias':' ; ainda sem histórico suficiente de reservas para calibrar a antecedência';
         $historyPoints=origin_booking_points($originBookings);
@@ -193,7 +204,13 @@ function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null,
         $weekendWhy=$weekendContext!==null?'; '.$weekendContext.' ('.$weekendPoints.' de 5 pontos de janela)':'';
         $sourceWhy=$verification==='national'?'calendário nacional':($verification==='verified'?'fonte do evento verificada':'confirme a fonte e a disponibilidade antes de investir');
         $reason=sprintf('Cidade a %.1f km do hotel; evento %s; preparação recomendada de %d dias%s%s; %s; %s.', $distance, $event['category']==='municipal'?'municipal':($event['category']==='hotel'?'de demanda hoteleira':'nacional'), $days, $history, $weekendWhy, $cityHistory, $sourceWhy);
-        $insert->execute([$tenant,$hotelId,$event['id']??null,$city['name'],$city['state'],$event['name'],$event['date'],$distance,$score,$start->format('Y-m-d'),$days,$reason]); $count++;
+        if($signal) {
+            $score=max(0,min(100,$score+((int)$signal['impact_level']-3)*3));
+            $reason=sprintf('Sinal de %s em %s/%s, impacto %d/5. %s. Fonte: %s. Antecedência sugerida de %d dias; %s.',
+                $signal['kind']==='news'?'notícia':'evento',$signal['city_name'],$signal['state'],(int)$signal['impact_level'],
+                $signal['impact_reason'],$signal['source_url'],$days,$cityHistory);
+        }
+        $insert->execute([$tenant,$hotelId,$event['id']??null,$city['name'],$city['state'],$event['name'],$event['date'],$distance,$score,$start->format('Y-m-d'),$days,$reason,$signal['id']??null]); $count++;
     }
     if($ownTransaction) $pdo->commit();
     return $count;

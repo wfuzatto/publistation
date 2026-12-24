@@ -53,6 +53,8 @@ jobs:
         run: php tests/qa.php
       - name: ZapAPI synchronization smoke test
         run: php tests/zapapi_sync_smoke.php
+      - name: Radar discovery smoke test
+        run: php tests/radar_discovery_smoke.php
       - name: HTTP smoke test
         run: |
           APP_DEBUG=1 php -S 127.0.0.1:8080 -t . >/tmp/publistation-php.log 2>&1 &
@@ -69,6 +71,7 @@ jobs:
             sleep 1
           done
           python3 tests/http_smoke.py
+          php tests/radar_search_http_smoke.php
           CAMPAIGN_DELIVERY_ENABLED=1 ZAPAPI_BASE_URL=http://127.0.0.1:8087 php tests/provider_smoke.php
           worker_result=$(php worker.php --limit=1 --municipal-limit=1)
           echo "$worker_result"

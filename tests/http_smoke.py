@@ -56,6 +56,14 @@ for page in ['dashboard', 'opportunities', 'leads', 'campaigns', 'landing', 'fun
 settings = request('/?page=settings')
 request('/?page=settings', {'_csrf': csrf(settings), 'action': 'save_settings', 'brave_api_key': 'qa-mock-brave-token', 'ai_model': 'gpt-4o-mini'})
 opportunities = request('/?page=opportunities')
+assert 'Eventos e notícias locais' in opportunities and 'Enfileirar busca agora' in opportunities
+radar = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'action': 'request_radar_discovery'})
+assert 'buscas agendadas' in radar, 'Radar discovery was not queued'
+radar = request('/?page=opportunities', {'_csrf': csrf(radar), 'action': 'save_radar_discovery', 'max_cities': '10'})
+radar = request('/?page=opportunities', {'_csrf': csrf(radar), 'action': 'add_radar_signal', 'title': 'Congresso HTTP QA', 'city_name': 'São Paulo', 'state': 'SP', 'scope': 'destination', 'kind': 'event', 'topic': 'business', 'source_url': 'https://example.test/congresso'})
+assert 'Congresso HTTP QA' in radar, 'Manual radar source missing'
+signal = re.search(r'name="signal_id" value="(\d+)"', radar)
+assert signal, 'Radar review form missing'
 queued = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'action': 'queue_holiday_search', 'search_year': __import__('datetime').date.today().year})
 assert 'pesquisas municipais aguardam' in queued, 'Municipal holiday jobs were not queued'
 landing_form = request('/?page=landing')
@@ -177,6 +185,10 @@ second = request('/', {'_csrf': csrf(registration), 'action': 'register_tenant',
 assert 'Second Owner' in second and 'QA HTTP Second Tenant' in second, 'Second tenant registration failed'
 second_leads = request('/?page=leads')
 assert '0 contatos' in second_leads and 'optin@http-smoke.test' not in second_leads, 'Tenant data isolation failed in the web session'
+second_radar = request('/?page=opportunities')
+assert 'Congresso HTTP QA' not in second_radar, 'Radar source leaked across tenants'
+denied = request('/?page=opportunities', {'_csrf': csrf(second_radar), 'action': 'review_radar_signal', 'signal_id': signal.group(1), 'review_status': 'dismissed', 'topic': 'business'})
+assert 'Sinal não encontrado neste espaço' in denied, 'Cross-tenant radar review was accepted'
 second_funnel = request('/?page=funnel')
 second_campaigns = request('/?page=campaigns')
 cross_campaign = request('/?page=campaigns', {'_csrf': csrf(second_campaigns), 'action': 'save_campaign', 'name': 'QA Cross Tenant', 'channel': 'email', 'body': 'QA', 'opportunity_id': target.group(1)})

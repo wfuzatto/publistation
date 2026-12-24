@@ -79,6 +79,27 @@ try {
         if(!empty(current_user()['must_change_password']) && $action!=='change_password') throw new RuntimeException('Troque a senha inicial antes de continuar.');
         $tenant=tenant_id();
         if(!role_allows_action((string)current_user()['role'],$action)) throw new RuntimeException('Seu perfil não tem permissão para esta ação.');
+        if($action==='save_radar_discovery' || $action==='request_radar_discovery') {
+            $q=$pdo->prepare('SELECT enabled,max_cities FROM radar_discovery_settings WHERE tenant_id=?'); $q->execute([$tenant]); $config=$q->fetch()?:['enabled'=>0,'max_cities'=>10];
+            $now=$action==='request_radar_discovery';
+            $enabled=$now?(bool)$config['enabled']:isset($_POST['enabled']);
+            $limit=$now?(int)$config['max_cities']:(int)($_POST['max_cities']??10);
+            $jobs=configure_radar_discovery($tenant,$enabled,$limit,$now);
+            activity('radar',0,$now?'discovery_requested':'discovery_configured',['jobs'=>$jobs,'enabled'=>$enabled]);
+            flash($now?$jobs.' buscas agendadas para o processador.':'Configuração de buscas salva.'); redirect('?page=opportunities');
+        }
+        if($action==='add_radar_signal') {
+            $id=add_manual_radar_signal($tenant,$_POST); activity('radar_signal',$id,'created');
+            flash('Fonte adicionada para revisão.'); redirect('?page=opportunities');
+        }
+        if($action==='review_radar_signal') {
+            $id=(int)($_POST['signal_id']??0); save_radar_signal_review($tenant,$id,$_POST);
+            activity('radar_signal',$id,'reviewed',['status'=>$_POST['review_status']]);
+            $q=$pdo->prepare('SELECT id FROM hotels WHERE tenant_id=? ORDER BY id LIMIT 1'); $q->execute([$tenant]);
+            try { generate_opportunities($tenant,(int)$q->fetchColumn()); flash('Revisão salva e radar recalculado.'); }
+            catch(Throwable) { flash('Revisão salva. Recalcule o radar para atualizar as sugestões.'); }
+            redirect('?page=opportunities');
+        }
         if($action==='save_automation') {
             configure_opportunity_automation($tenant,isset($_POST['automation_enabled']),(int)($_POST['max_cities']??50));
             activity('automation',0,'configured',['enabled'=>isset($_POST['automation_enabled']),'max_cities'=>(int)($_POST['max_cities']??50)]);

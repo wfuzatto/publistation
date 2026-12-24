@@ -46,7 +46,7 @@ function db(): PDO {
 function migrate(PDO $pdo): void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INT PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $version=(int)$pdo->query('SELECT COALESCE(MAX(version),0) FROM schema_migrations')->fetchColumn();
-    if ($version>=12) return;
+    if ($version>=13) return;
     $sql = [
       "CREATE TABLE IF NOT EXISTS tenants (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(160) NOT NULL, slug VARCHAR(180) NOT NULL UNIQUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
       "CREATE TABLE IF NOT EXISTS users (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL, password_hash VARCHAR(255) NOT NULL, role VARCHAR(24) NOT NULL DEFAULT 'owner', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_user_email (tenant_id,email), FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -157,6 +157,41 @@ function migrate(PDO $pdo): void {
         }
         $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (12)');
     }
+    if($version<13) {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS radar_signals (
+          id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, hotel_id BIGINT UNSIGNED NOT NULL,
+          city_name VARCHAR(120) NOT NULL, state CHAR(2) NOT NULL, scope VARCHAR(16) NOT NULL, kind VARCHAR(16) NOT NULL,
+          topic VARCHAR(32) NOT NULL DEFAULT 'other', title VARCHAR(180) NOT NULL, source_url VARCHAR(500) NOT NULL,
+          source_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, source_fingerprint CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+          source_snippet TEXT NULL, source_changed_at DATETIME NULL,
+          published_on DATE NULL, starts_on DATE NULL, ends_on DATE NULL, impact_level TINYINT UNSIGNED NOT NULL DEFAULT 0,
+          impact_reason VARCHAR(500) NULL, review_status VARCHAR(16) NOT NULL DEFAULT 'needs_review',
+          reviewed_at DATETIME NULL, first_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, last_seen_at DATETIME NULL,
+          UNIQUE KEY uq_radar_source (tenant_id,hotel_id,source_hash), KEY ix_radar_review (tenant_id,review_status,starts_on),
+          FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE, FOREIGN KEY (hotel_id) REFERENCES hotels(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS radar_discovery_jobs (
+          id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, hotel_id BIGINT UNSIGNED NOT NULL,
+          city_name VARCHAR(120) NOT NULL, state CHAR(2) NOT NULL, scope VARCHAR(16) NOT NULL, kind VARCHAR(16) NOT NULL,
+          topic_index SMALLINT UNSIGNED NOT NULL DEFAULT 0, enabled TINYINT(1) NOT NULL DEFAULT 1,
+          next_run_at DATETIME NOT NULL, claimed_at DATETIME NULL, last_success_at DATETIME NULL, manual_requested TINYINT(1) NOT NULL DEFAULT 0,
+          last_error VARCHAR(300) NULL, attempts INT UNSIGNED NOT NULL DEFAULT 0,
+          UNIQUE KEY uq_radar_job (tenant_id,hotel_id,city_name,state,scope,kind),
+          KEY ix_radar_due (enabled,next_run_at), FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+          FOREIGN KEY (hotel_id) REFERENCES hotels(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS radar_discovery_settings (
+          tenant_id BIGINT UNSIGNED PRIMARY KEY, enabled TINYINT(1) NOT NULL DEFAULT 0,
+          max_cities SMALLINT UNSIGNED NOT NULL DEFAULT 10, planned_at DATETIME NULL, last_error VARCHAR(300) NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $q=$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='opportunities' AND column_name='radar_signal_id'");
+        if(!(int)$q->fetchColumn()) {
+            try { $pdo->exec('ALTER TABLE opportunities ADD COLUMN radar_signal_id BIGINT UNSIGNED NULL'); }
+            catch(PDOException $e) { if((int)($e->errorInfo[1]??0)!==1060) throw $e; }
+        }
+        $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (13)');
+    }
 }
 function h(?string $v): string { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function current_user(): ?array { return $_SESSION['user'] ?? null; }
@@ -166,6 +201,8 @@ function role_allows_action(string $role,string $action): bool {
     if($action==='change_password') return true;
     if($role==='owner') return true;
     if($action==='save_gateway_monitor') return $role==='manager';
+    $radarActions=['save_radar_discovery','request_radar_discovery','review_radar_signal','add_radar_signal'];
+    if(in_array($action,$radarActions,true)) return in_array($role,['manager','marketer'],true);
     $permissions=['manager'=>['save_hotel','add_city','discover_cities','generate_opportunities','discover_holidays','queue_holiday_search','verify_event','add_event','import_events','save_automation','save_lead','update_lead','update_lead_origin','unsubscribe_lead','save_booking','save_landing','save_campaign','send_campaign','save_settings','ai_copy'],
       'marketer'=>['generate_opportunities','discover_holidays','queue_holiday_search','verify_event','add_event','import_events','save_lead','update_lead','update_lead_origin','unsubscribe_lead','save_landing','save_campaign','send_campaign','ai_copy'],
       'sales'=>['save_lead','update_lead','update_lead_origin','unsubscribe_lead','save_booking'],'viewer'=>[]];

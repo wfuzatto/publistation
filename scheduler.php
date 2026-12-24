@@ -37,7 +37,7 @@ try {
     $pdo->exec('INSERT INTO worker_heartbeat(id,last_started_at,last_error) VALUES(2,NOW(),0) ON DUPLICATE KEY UPDATE last_started_at=NOW(),last_error=0');
     $result=run_worker_batch();
     if(!empty($result['busy'])) { http_response_code(503); echo '{"ok":false}'; exit; }
-    $failed=(int)($result['failed']??0)+(int)($result['gateway_sync']['failed']??0)+(int)($result['opportunity_automation']['failed']??0)+(int)($result['municipal_search']['failed']??0);
+    $failed=(int)($result['failed']??0)+(int)($result['gateway_sync']['failed']??0)+(int)($result['opportunity_automation']['failed']??0)+(int)($result['municipal_search']['failed']??0)+(int)($result['radar_discovery']['failed']??0);
     $q=$pdo->prepare('UPDATE worker_heartbeat SET last_completed_at=NOW(),last_error=? WHERE id=2'); $q->execute([$failed>0?1:0]);
     if($failed>0) { http_response_code(503); echo '{"ok":false}'; }
     else echo '{"ok":true}';
