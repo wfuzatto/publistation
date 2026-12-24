@@ -34,7 +34,7 @@ try {
     if(isset($_GET['campaign_link'])) {
         $token=(string)$_GET['campaign_link']; $reference=campaign_tracking_reference($token);
         if(!$reference) { http_response_code(404); echo 'Oferta não encontrada.'; exit; }
-        track_event((int)$reference['tenant_id'],(string)$reference['landing_slug'],'campaign_click',null,(int)$reference['campaign_id']);
+        track_event((int)$reference['tenant_id'],(string)$reference['landing_slug'],'campaign_click',(int)$reference['lead_id'],(int)$reference['campaign_id']);
         $query=http_build_query(['landing'=>$reference['tenant_slug'].'/'.$reference['landing_slug'],'utm_source'=>'publistation','utm_medium'=>$reference['channel'],'utm_campaign'=>'campaign_'.$reference['campaign_id'],'ref'=>$token],'','&',PHP_QUERY_RFC3986);
         redirect('?'.$query);
     }
@@ -46,7 +46,7 @@ try {
         $trackingToken=(string)($_GET['ref']??$_POST['ref']??''); $reference=campaign_tracking_reference($trackingToken);
         $campaignId=$reference && (int)$reference['tenant_id']===(int)$landing['tenant_id'] && (int)$reference['landing_id']===(int)$landing['id'] ? (int)$reference['campaign_id'] : null;
         if(!$campaignId) $trackingToken='';
-        if($_SERVER['REQUEST_METHOD']==='GET') track_event((int)$landing['tenant_id'],$landingSlug,'page_view',null,$campaignId);
+        if($_SERVER['REQUEST_METHOD']==='GET') track_event((int)$landing['tenant_id'],$landingSlug,'page_view',$campaignId?(int)$reference['lead_id']:null,$campaignId);
         if($_SERVER['REQUEST_METHOD']==='POST') {
             verify_csrf(); $name=trim((string)($_POST['name']??'')); $email=trim((string)($_POST['email']??'')); $phone=trim((string)($_POST['phone']??'')); $originCity=trim((string)($_POST['origin_city']??''));
             if(!empty($_POST['website'])) { $notice='Obrigado pelo contato.'; }
@@ -172,6 +172,26 @@ try {
         if($action==='send_campaign') { $result=queue_campaign($tenant,(int)$_POST['campaign_id']); flash($result['status']==='preview'?'Prévia registrada para '.$result['count'].' contatos consentidos. Nenhuma mensagem foi enviada.':$result['count'].' mensagens colocadas na fila. O worker de campanhas processa os envios via cron.'); redirect('?page=campaigns'); }
         if($action==='save_settings') { $privacyUrl=trim((string)($_POST['privacy_url']??'')); $privacyEmail=trim((string)($_POST['privacy_contact_email']??'')); $mailFrom=trim((string)($_POST['mail_from']??'')); if($privacyUrl!==''&&(!filter_var($privacyUrl,FILTER_VALIDATE_URL)||!preg_match('/^https?:\/\//i',$privacyUrl))) throw new RuntimeException('O aviso de privacidade deve usar uma URL HTTP ou HTTPS válida.'); if(($privacyEmail!==''&&!valid_email_address($privacyEmail))||($mailFrom!==''&&!valid_email_address($mailFrom))) throw new RuntimeException('Confira os endereços de e-mail configurados.'); foreach(['zapapi_token','openai_api_key','brave_api_key','mail_from','mail_from_name','smtp_host','smtp_port','smtp_username','smtp_password','smtp_encryption','privacy_url','privacy_contact_email'] as $key) { $val=trim((string)($_POST[$key]??'')); if($val!=='') setting_put($tenant,$key,secret_encrypt($val)); } setting_put($tenant,'ai_model',trim((string)($_POST['ai_model']??'gpt-4o-mini'))); activity('settings',0,'updated',['integrations'=>true]); flash('Configurações salvas. Chaves e dados do provedor são armazenados cifrados no banco.'); redirect('?page=settings'); }
         if($action==='create_team_user') { if(current_user()['role']!=='owner') throw new RuntimeException('Somente o proprietário pode gerenciar a equipe.'); $name=trim((string)$_POST['name']);$email=strtolower(trim((string)$_POST['email']));$password=(string)$_POST['password'];$role=(string)$_POST['role'];if($name===''||!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($password)<12||!in_array($role,['manager','marketer','sales','viewer'],true))throw new RuntimeException('Informe nome, e-mail válido, senha com 12 caracteres e perfil permitido.');$q=$pdo->prepare('INSERT INTO users(tenant_id,name,email,password_hash,role,must_change_password) VALUES(?,?,?,?,?,1)');$q->execute([$tenant,$name,$email,password_hash($password,PASSWORD_DEFAULT),$role]);activity('user',(int)$pdo->lastInsertId(),'created',['role'=>$role]);flash('Acesso criado. A nova pessoa terá de trocar a senha no primeiro login.');redirect('?page=team'); }
+        if($action==='save_gateway_monitor') {
+            $token=trim((string)($_POST['monitor_token']??'')); $disable=isset($_POST['disable_monitor']);
+            if(!$disable && ($token==='' || strlen($token)>500 || preg_match('/[\r\n]/',$token))) throw new RuntimeException('Informe um token válido para consultar a ZapAPI.');
+            if($disable || secret_decrypt(setting_get($tenant,'zapapi_monitor_token'))!==$token) {
+                $lock=hash('sha256',envv('DB_DATABASE').'|publistation-worker');
+                $q=$pdo->prepare('SELECT GET_LOCK(?,0)'); $q->execute([$lock]);
+                if((int)$q->fetchColumn()!==1) throw new RuntimeException('O processador está em execução. Tente salvar novamente.');
+                try {
+                    $pdo->beginTransaction();
+                    if($disable) $pdo->prepare("DELETE FROM settings WHERE tenant_id=? AND setting_key='zapapi_monitor_token'")->execute([$tenant]);
+                    else setting_put($tenant,'zapapi_monitor_token',secret_encrypt($token));
+                    $pdo->prepare('DELETE FROM gateway_sync_state WHERE tenant_id=?')->execute([$tenant]);
+                    $pdo->prepare('DELETE FROM gateway_receipts WHERE tenant_id=?')->execute([$tenant]);
+                    $pdo->commit();
+                } catch(Throwable $e) { if($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+                finally { $q=$pdo->prepare('SELECT RELEASE_LOCK(?)'); $q->execute([$lock]); }
+                activity('settings',0,$disable?'gateway_monitor_disabled':'gateway_monitor_configured');
+            }
+            flash($disable?'Monitoramento ZapAPI desativado.':'Monitoramento ZapAPI configurado. O processador fará a consulta.'); redirect('?page=settings');
+        }
         if($action==='ai_copy') {
             $key=secret_decrypt(setting_get($tenant,'openai_api_key'));
             $_SESSION['landing_draft']=generate_landing_draft((string)($_POST['topic']??''),$key,setting_get($tenant,'ai_model','gpt-4o-mini'));

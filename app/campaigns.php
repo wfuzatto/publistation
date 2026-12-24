@@ -37,7 +37,7 @@ function campaign_tracking_reference(string $token): ?array {
     $data=json_decode(secret_decrypt($token),true);
     if(!is_array($data)||($data['type']??'')!=='campaign_link') return null;
     foreach(['tenant','campaign','lead','landing'] as $key) if(!isset($data[$key])||!is_int($data[$key])||$data[$key]<1) return null;
-    $q=db()->prepare("SELECT c.id campaign_id,c.tenant_id,c.channel,p.id landing_id,p.slug landing_slug,t.slug tenant_slug FROM campaigns c JOIN landing_pages p ON p.id=c.landing_page_id AND p.tenant_id=c.tenant_id AND p.active=1 JOIN tenants t ON t.id=c.tenant_id JOIN leads l ON l.id=? AND l.tenant_id=c.tenant_id WHERE c.id=? AND c.tenant_id=? AND p.id=? AND EXISTS (SELECT 1 FROM deliveries d WHERE d.tenant_id=c.tenant_id AND d.campaign_id=c.id AND d.lead_id=l.id AND d.status IN ('processing','sent','submitted'))");
+    $q=db()->prepare("SELECT c.id campaign_id,c.tenant_id,c.channel,l.id lead_id,p.id landing_id,p.slug landing_slug,t.slug tenant_slug FROM campaigns c JOIN landing_pages p ON p.id=c.landing_page_id AND p.tenant_id=c.tenant_id AND p.active=1 JOIN tenants t ON t.id=c.tenant_id JOIN leads l ON l.id=? AND l.tenant_id=c.tenant_id WHERE c.id=? AND c.tenant_id=? AND p.id=? AND EXISTS (SELECT 1 FROM deliveries d WHERE d.tenant_id=c.tenant_id AND d.campaign_id=c.id AND d.lead_id=l.id AND d.status IN ('processing','sent','submitted'))");
     $q->execute([$data['lead'],$data['campaign'],$data['tenant'],$data['landing']]);
     $row=$q->fetch();
     return $row?:null;
@@ -73,7 +73,7 @@ function queue_campaign(int $tenant,int $campaignId): array {
     }
     $contact=$campaign['channel']==='email'?'email':'phone';
     $audience=campaign_audience_decode($campaign['audience_spec']??null);
-    $sql="SELECT l.id,l.origin_city FROM leads l WHERE l.tenant_id=? AND l.marketing_consent_at IS NOT NULL AND l.unsubscribed_at IS NULL AND l.`$contact` IS NOT NULL AND l.`$contact`<>'' AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.tenant_id=l.tenant_id AND d.campaign_id=? AND d.lead_id=l.id AND d.status IN ('sent','submitted','queued','processing'))";
+    $sql="SELECT l.id,l.origin_city FROM leads l WHERE l.tenant_id=? AND l.marketing_consent_at IS NOT NULL AND l.unsubscribed_at IS NULL AND l.`$contact` IS NOT NULL AND l.`$contact`<>'' AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.tenant_id=l.tenant_id AND d.campaign_id=? AND d.lead_id=l.id AND (d.status IN ('sent','submitted','queued','processing','needs_review') OR d.provider_id IS NOT NULL))";
     $q=$pdo->prepare($sql); $q->execute([$tenant,$campaignId]); $ids=[];
     foreach($q->fetchAll() as $lead) if($audience===null||campaign_origin_matches($lead['origin_city'],$audience)) $ids[]=(int)$lead['id'];
     if(!$ids) throw new RuntimeException('Não há leads consentidos e elegíveis para esta campanha.');
@@ -125,12 +125,15 @@ function send_campaign_delivery(array $campaign,array $lead): array {
     unset($component,$parameter);
     if($components) $template['components']=$components; $payload=['to'=>preg_replace('/\D/','',(string)$lead['phone']),'type'=>'template','template'=>$template];
     $ch=curl_init($url); curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>20,CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$token,'Idempotency-Key: publistation-'.$campaign['campaign_id'].'-'.$lead['lead_id'],'Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode($payload,JSON_UNESCAPED_UNICODE)]); $resp=curl_exec($ch); $code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); $networkError=curl_error($ch); curl_close($ch);
-    if(($code===200||$code===202) && $resp) { $data=json_decode((string)$resp,true); return ['submitted',(string)($data['job_id']??$data['id']??'')?:null]; }
+    if(($code===200||$code===202) && $resp) { $data=json_decode((string)$resp,true); $job=(string)($data['job_id']??$data['id']??''); return $job!==''?['submitted',$job]:['needs_review',null]; }
     throw new RuntimeException('ZapAPI rejeitou o envio (HTTP '.$code.'). '.$networkError);
 }
-function run_campaign_worker(int $limit=25): array {
+function run_campaign_worker(int $limit=25,array $blockedWhatsappTenants=[]): array {
     if(!campaign_delivery_enabled()) return ['claimed'=>0,'sent'=>0,'failed'=>0,'disabled'=>true];
-    $limit=max(1,min(100,$limit)); $pdo=db(); $q=$pdo->query("SELECT d.id delivery_id,d.tenant_id,d.campaign_id,d.lead_id,c.name,c.channel,c.subject,c.body,c.template_name,c.template_language,c.template_components,c.landing_page_id,c.audience_spec,c.status campaign_status,l.email,l.phone,l.origin_city,l.marketing_consent_at,l.unsubscribed_at,l.unsubscribe_token FROM deliveries d JOIN campaigns c ON c.id=d.campaign_id AND c.tenant_id=d.tenant_id JOIN leads l ON l.id=d.lead_id AND l.tenant_id=d.tenant_id WHERE d.status='queued' AND c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW()) ORDER BY d.id ASC LIMIT ".$limit);
+    $limit=max(1,min(100,$limit)); $pdo=db();
+    $blocked=array_values(array_unique(array_filter(array_map('intval',$blockedWhatsappTenants),static fn(int $id): bool => $id>0)));
+    $filter=$blocked?" AND (c.channel<>'whatsapp' OR d.tenant_id NOT IN (".implode(',',$blocked).'))':'';
+    $q=$pdo->query("SELECT d.id delivery_id,d.tenant_id,d.campaign_id,d.lead_id,c.name,c.channel,c.subject,c.body,c.template_name,c.template_language,c.template_components,c.landing_page_id,c.audience_spec,c.status campaign_status,l.email,l.phone,l.origin_city,l.marketing_consent_at,l.unsubscribed_at,l.unsubscribe_token FROM deliveries d JOIN campaigns c ON c.id=d.campaign_id AND c.tenant_id=d.tenant_id JOIN leads l ON l.id=d.lead_id AND l.tenant_id=d.tenant_id WHERE d.status='queued' AND c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW())".$filter." ORDER BY d.id ASC LIMIT ".$limit);
     $rows=$q->fetchAll(); $sent=0;$failed=0;$skipped=0;
     foreach($rows as $row) {
         $claim=$pdo->prepare("UPDATE deliveries SET status='processing',claimed_at=NOW(),last_attempt_at=NOW(),attempts=attempts+1 WHERE id=? AND status='queued'"); $claim->execute([$row['delivery_id']]); if($claim->rowCount()!==1) continue;
@@ -141,10 +144,10 @@ function run_campaign_worker(int $limit=25): array {
                 $u=$pdo->prepare("UPDATE deliveries SET status='skipped',error_text=? WHERE id=? AND tenant_id=?");
                 $u->execute(['Contato sem autorização atual ou fora da cidade da campanha.',$row['delivery_id'],$row['tenant_id']]); $skipped++; continue;
             }
-            [$status,$providerId]=send_campaign_delivery($row,$row); $u=$pdo->prepare('UPDATE deliveries SET status=?,provider_id=?,error_text=NULL,sent_at=IF(?=\'sent\',NOW(),NULL) WHERE id=? AND tenant_id=?'); $u->execute([$status,$providerId,$status,$row['delivery_id'],$row['tenant_id']]); $sent++;
+            [$status,$providerId]=send_campaign_delivery($row,$row); $u=$pdo->prepare('UPDATE deliveries SET status=?,provider_id=?,error_text=?,sent_at=IF(?=\'sent\',NOW(),NULL) WHERE id=? AND tenant_id=?'); $u->execute([$status,$providerId,$status==='needs_review'?'Resposta da ZapAPI sem identificador. Verifique antes de reenviar.':null,$status,$row['delivery_id'],$row['tenant_id']]); if($status==='needs_review') $failed++; else $sent++;
         }
         catch(Throwable $e) { $u=$pdo->prepare("UPDATE deliveries SET status='failed',error_text=? WHERE id=? AND tenant_id=?"); $u->execute([mb_substr($e->getMessage(),0,490),$row['delivery_id'],$row['tenant_id']]); $failed++; }
     }
-    $pdo->exec("UPDATE campaigns c SET c.status=IF(EXISTS(SELECT 1 FROM deliveries d WHERE d.campaign_id=c.id AND d.tenant_id=c.tenant_id AND d.status='queued'),'queued',IF(EXISTS(SELECT 1 FROM deliveries d WHERE d.campaign_id=c.id AND d.tenant_id=c.tenant_id AND d.status='failed'),'completed_with_errors',IF(EXISTS(SELECT 1 FROM deliveries d WHERE d.campaign_id=c.id AND d.tenant_id=c.tenant_id AND d.status='skipped'),'completed_with_skips','sent'))) WHERE c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW())");
+    $pdo->exec("UPDATE campaigns c SET c.status=IF(EXISTS(SELECT 1 FROM deliveries d WHERE d.campaign_id=c.id AND d.tenant_id=c.tenant_id AND d.status='queued'),'queued',IF(EXISTS(SELECT 1 FROM deliveries d WHERE d.campaign_id=c.id AND d.tenant_id=c.tenant_id AND d.status IN ('failed','needs_review')),'completed_with_errors',IF(EXISTS(SELECT 1 FROM deliveries d WHERE d.campaign_id=c.id AND d.tenant_id=c.tenant_id AND d.status='skipped'),'completed_with_skips','sent'))) WHERE c.status IN ('queued','processing') AND (c.scheduled_at IS NULL OR c.scheduled_at<=NOW())");
     return ['claimed'=>count($rows),'sent'=>$sent,'failed'=>$failed,'skipped'=>$skipped];
 }

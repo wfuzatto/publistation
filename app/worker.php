@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/zapapi_sync.php';
 
 function worker_request_authorized(string $provided,string $expected,bool $secure,string $method): bool {
     return $secure && $method==='POST' && strlen($expected)>=32 && $provided!=='' && hash_equals($expected,$provided);
@@ -16,10 +17,13 @@ function run_worker_batch(int $deliveryLimit=25,int $municipalLimit=1,int $autom
     if((int)$q->fetchColumn()!==1) return ['busy'=>true];
     try {
         $pdo->exec('INSERT INTO worker_heartbeat(id,last_started_at,last_error) VALUES(1,NOW(),0) ON DUPLICATE KEY UPDATE last_started_at=NOW(),last_error=0');
-        $result=run_campaign_worker($deliveryLimit);
+        $gateway=run_gateway_sync();
+        $blocked=$gateway['blocked']; unset($gateway['blocked']);
+        $result=run_campaign_worker($deliveryLimit,$blocked);
+        $result['gateway_sync']=$gateway;
         $result['opportunity_automation']=run_opportunity_automation_worker($automationLimit);
         $result['municipal_search']=run_municipal_search_worker($municipalLimit);
-        $failed=(int)($result['failed']??0)+(int)$result['opportunity_automation']['failed']+(int)$result['municipal_search']['failed'];
+        $failed=(int)($result['failed']??0)+(int)$gateway['failed']+(int)$result['opportunity_automation']['failed']+(int)$result['municipal_search']['failed'];
         $q=$pdo->prepare('UPDATE worker_heartbeat SET last_completed_at=NOW(),last_error=? WHERE id=1'); $q->execute([$failed>0?1:0]);
         return $result;
     } catch(Throwable $e) {

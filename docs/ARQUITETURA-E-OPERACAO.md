@@ -57,7 +57,9 @@ BrasilAPI fornece calendário nacional quando disponível. O fallback local não
 
 ### WhatsApp
 
-O adaptador usa ZapAPI V2 e nunca expõe o token Meta. Chaves são guardadas cifradas por tenant. Campanhas usam nome e idioma de modelo aprovado, com componentes JSON opcionais para variáveis `header`, `body` e `button` em texto. O worker envia `Idempotency-Key` determinístico por campanha/lead. HTTP 202 indica que o gateway colocou o envio na fila. O estado `submitted` no PubliStation não equivale à confirmação de entrega da Meta. O template aprovado deve apresentar instrução de saída. Respostas `SAIR` ainda precisam ser registradas pela equipe no CRM, pois a leitura automática de eventos da ZapAPI não faz parte desta versão.
+O adaptador usa ZapAPI V2 e nunca expõe o token Meta. Chaves são guardadas cifradas por tenant. Campanhas usam nome e idioma de modelo aprovado, com componentes JSON opcionais para variáveis `header`, `body` e `button` em texto. O worker envia `Idempotency-Key` determinístico por campanha/lead. HTTP 202 indica que o gateway colocou o envio na fila. O estado `submitted` sozinho não confirma entrega.
+
+Com token de consulta do mesmo número e escopos `events:read` e `jobs:read`, o processador lê jobs e eventos antes dos envios. O cursor é salvo por tenant. Estados de entrega e leitura são conciliados pelo identificador da mensagem e não regridem com eventos atrasados. Pedidos explícitos de saída bloqueiam o contato no CRM. Falhas ou histórico ainda pendente suspendem novos envios de WhatsApp do tenant monitorado. Eventos de status sem vínculo são mantidos por até 30 dias para conciliação. O template deve apresentar instrução de saída.
 
 ### E-mail
 
@@ -75,7 +77,7 @@ Campanhas começam como rascunho. O modo de prévia cria registros sem fazer cha
 
 As landing pages registram visualização, origem UTM, host de referência e conversão. Não armazenam IP. O consentimento para responder a um pedido é registrado separadamente do opt-in de marketing. Só `marketing_consent_at` elegibiliza campanhas. A inscrição pode ser revogada pelo link público de preferências ou por ação auditada da equipe no CRM. Leads mantêm origem e UTMs. Campanhas mantêm estado por lead. Reservas podem ser associadas a um lead e a uma origem manual.
 
-Esta primeira entrega não mede abertura de e-mail, clique individual, cancelamento de reserva nem receita líquida por custo de mídia. A integração de reservas com PMS e motor de reservas depende de conectores futuros.
+O sistema registra cliques individuais nas campanhas e acompanha os estados de entrega e leitura do WhatsApp quando a sincronização está configurada. Abertura de e-mail, cancelamento de reserva e receita líquida por custo de mídia ainda não são medidos. A integração de reservas com PMS e motor de reservas depende de conectores futuros.
 
 ## Operação
 

@@ -51,6 +51,8 @@ jobs:
         run: php tests/migration_smoke.php
       - name: Database and tenant isolation QA
         run: php tests/qa.php
+      - name: ZapAPI synchronization smoke test
+        run: php tests/zapapi_sync_smoke.php
       - name: HTTP smoke test
         run: |
           APP_DEBUG=1 php -S 127.0.0.1:8080 -t . >/tmp/publistation-php.log 2>&1 &

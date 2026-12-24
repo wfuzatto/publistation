@@ -32,7 +32,7 @@ def main() -> int:
         if batch.get('busy'):
             print('Worker is already running.')
             return 0
-        failed = int(batch.get('failed', 0)) + int(batch.get('opportunity_automation', {}).get('failed', 0)) + int(batch.get('municipal_search', {}).get('failed', 0))
+        failed = int(batch.get('failed', 0)) + int(batch.get('gateway_sync', {}).get('failed', 0)) + int(batch.get('opportunity_automation', {}).get('failed', 0)) + int(batch.get('municipal_search', {}).get('failed', 0))
         print('Worker completed; failed items:', failed)
         return int(failed > 0)
     except (HTTPError, URLError, OSError, ValueError, RuntimeError) as exc:

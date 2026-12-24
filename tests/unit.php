@@ -54,6 +54,8 @@ $templateComponents='[{"type":"body","parameters":[{"type":"text","text":"Nome c
 check(count(parse_template_components($templateComponents))===1,'componentes JSON de template WhatsApp aceitos');
 $invalidComponents=false; try { parse_template_components('{"type":"body"}'); } catch(RuntimeException) { $invalidComponents=true; }
 check($invalidComponents,'componentes WhatsApp inválidos rejeitados');
+check(gateway_phone('(11) 99999-1234')==='5511999991234'&&gateway_phone('+55 11 99999-1234')==='5511999991234'&&gateway_phone('123')===null,'normalização de telefone para sincronização');
+check(gateway_optout_text('SAIR!')&&gateway_optout_text(' parar ')===false&&!gateway_optout_text('não quero sair')&&gateway_optout_text('STOP'),'saída pelo WhatsApp exige comando explícito');
 $localDraft=generate_landing_draft('Fim de semana romântico','','gpt-4o-mini');
 check($localDraft['slug']==='fim-de-semana-romantico'&&$localDraft['offer']!==''&&str_contains($localDraft['body'],'romântico'),'rascunho local preenche os campos sem chave de IA');
 $aiDraft=generate_landing_draft('Férias de julho','test-key','gpt-4o-mini',static function(array $payload,string $key): array {

@@ -106,6 +106,8 @@ tracked_capture = request(redirected.path + '?' + redirected.query, {'_csrf': cs
 assert 'Contato recebido' in tracked_capture, 'Tracked landing capture failed'
 campaigns = request('/?page=campaigns')
 assert '1 cliques' in campaigns and '1 conversões' in campaigns, 'Campaign click or conversion statistics missing'
+details = request('/?page=campaigns&detail=' + campaign_id.group(1))
+assert 'Entregas · HTTP smoke preview' in details and 'Estado' in details and 'Cliques' in details, 'Campaign delivery details missing'
 try:
     request('/?campaign_link=invalid')
     raise AssertionError('Invalid tracking token was accepted')

@@ -2,8 +2,13 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/app/bootstrap.php';
 require dirname(__DIR__).'/app/campaigns.php';
+require dirname(__DIR__).'/app/zapapi_sync.php';
 
 if(envv('CAMPAIGN_DELIVERY_ENABLED')!=='1') throw new RuntimeException('Provider smoke requires delivery enabled against local mocks.');
+if(!preg_match('~^http://127\\.0\\.0\\.1:[0-9]+$~',envv('ZAPAPI_BASE_URL'))) throw new RuntimeException('Provider smoke requires a local ZapAPI mock.');
+$events=zapapi_read('qa-token','/v1/events?after_id=0&limit=25');
+$job=zapapi_read('qa-token','/v1/jobs/123');
+if(($events['has_more']??true)!==false || ($job['status']??'')!=='done') throw new RuntimeException('ZapAPI read mock failed.');
 $pdo=db(); $suffix=bin2hex(random_bytes(5)); $tenantId=0;
 try {
     $q=$pdo->prepare('INSERT INTO tenants(name,slug) VALUES(?,?)'); $q->execute(['Provider QA','provider-qa-'.$suffix]); $tenantId=(int)$pdo->lastInsertId();
@@ -22,6 +27,7 @@ try {
     $q=$pdo->prepare("INSERT INTO campaigns(tenant_id,name,channel,subject,body,template_name,template_language,template_components,landing_page_id,status) VALUES(?,?,'whatsapp',?,?,?,'pt_BR',?,?,'draft')");
     $q->execute([$tenantId,'Provider QA WhatsApp','Oferta QA','Referência QA','qa_tracking',json_encode($components,JSON_UNESCAPED_UNICODE),$landingId]); $whatsappId=(int)$pdo->lastInsertId();
     $result=queue_campaign($tenantId,$whatsappId); if($result['count']!==1||$result['status']!=='queued') throw new RuntimeException('WhatsApp campaign did not queue one explicitly opted-in test contact.');
+    $blocked=run_campaign_worker(10,[$tenantId]); if($blocked['sent']!==0||$blocked['failed']!==0) throw new RuntimeException('Blocked WhatsApp tenant was processed.');
     $worker=run_campaign_worker(10); if($worker['failed']!==0||$worker['sent']!==1) throw new RuntimeException('WhatsApp local mock delivery failed.');
     $q=$pdo->prepare('SELECT status,provider_id FROM deliveries WHERE tenant_id=? AND campaign_id=? AND lead_id=?'); $q->execute([$tenantId,$whatsappId,$leadId]); $whatsapp=$q->fetch();
     if(($whatsapp['status']??'')!=='submitted'||!str_starts_with((string)($whatsapp['provider_id']??''),'mock-')) throw new RuntimeException('WhatsApp delivery was not recorded as asynchronously submitted.');

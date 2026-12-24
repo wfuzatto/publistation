@@ -12,8 +12,10 @@ try {
     $admin->exec("CREATE DATABASE `$name` CHARACTER SET utf8mb4"); $created=true;
     $pdo=new PDO($dsn.';dbname='.$name,envv('DB_USERNAME','root'),envv('DB_PASSWORD'),$options);
     migrate($pdo);
+    $pdo->exec('DROP TABLE gateway_receipts,gateway_sync_state');
+    $pdo->exec('ALTER TABLE deliveries DROP COLUMN provider_message_id, DROP COLUMN provider_status, DROP COLUMN gateway_checked_at');
     $pdo->exec('ALTER TABLE campaigns DROP COLUMN audience_spec');
-    $pdo->exec('DELETE FROM schema_migrations WHERE version=11');
+    $pdo->exec('DELETE FROM schema_migrations WHERE version>=11');
     $pdo->exec("INSERT INTO tenants(name,slug) VALUES('Migration QA','migration-qa')");
     $tenant=(int)$pdo->lastInsertId();
     $q=$pdo->prepare("INSERT INTO campaigns(tenant_id,name,channel,body) VALUES(?,'Existing','email','Original')");
@@ -21,10 +23,10 @@ try {
     migrate($pdo);
     $version=(int)$pdo->query('SELECT MAX(version) FROM schema_migrations')->fetchColumn();
     $campaign=$pdo->query('SELECT name,body,audience_spec FROM campaigns')->fetch();
-    if($version<11 || !$campaign || $campaign['name']!=='Existing' || $campaign['body']!=='Original' || $campaign['audience_spec']!==null)
+    if($version<12 || !$campaign || $campaign['name']!=='Existing' || $campaign['body']!=='Original' || $campaign['audience_spec']!==null)
         throw new RuntimeException('Falha ao migrar campanhas existentes do schema 10.');
     migrate($pdo);
-    echo "PASS migração do schema 10 ao 11 preserva campanhas e é idempotente".PHP_EOL;
+    echo "PASS migração do schema 10 ao 12 preserva campanhas e é idempotente".PHP_EOL;
 } finally {
     if($created) $admin->exec("DROP DATABASE `$name`");
 }

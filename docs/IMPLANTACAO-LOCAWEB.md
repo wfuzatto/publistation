@@ -50,6 +50,8 @@ Por solicitação do projeto, a conexão usa FTP simples e não negocia FTPS. Es
 
 Mantenha envios desligados até configurar e testar o SMTP de cada hotel e o token ZapAPI. A plataforma requer consentimento válido, respeita descadastro e usa modelos aprovados no WhatsApp. `submitted` indica que a ZapAPI aceitou um trabalho assíncrono, sem representar confirmação de entrega da Meta.
 
+Para sincronizar estados e respostas de saída, configure em **Monitoramento ZapAPI** um token do mesmo número com `events:read` e `jobs:read`. A primeira sincronização percorre o histórico em lotes. Consulte a última sincronização em Configurações e os estados em **Detalhar entregas**. Se a consulta falhar, o processamento de novos envios WhatsApp desse espaço fica suspenso até a recuperação.
+
 O workflow `Process PubliStation queues` está agendado para invocar `cron.php` por HTTPS autenticado a cada 15 minutos. A criação de execuções agendadas ainda precisa ser confirmada no GitHub Actions. O agendamento do GitHub pode sofrer atrasos. O token é derivado da senha FTP durante o deploy e a execução do workflow. Após rotacionar a senha, publique novamente antes de retomar o processamento. A rota rejeita requisições sem HTTPS, POST e token válido.
 
 ### Agendador HTTP da Locaweb

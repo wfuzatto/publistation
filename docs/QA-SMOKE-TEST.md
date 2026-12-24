@@ -37,6 +37,8 @@ python tests\http_smoke.py
 
 Para QA local, os mocks `tests/mock_brave.php`, `tests/mock_zapapi.php` e `tests/mock_smtp.php` não alcançam provedores reais. O teste de provedor usa um token fictício, valida `Idempotency-Key`, substitui o link rastreado nos componentes JSON do modelo WhatsApp e confirma `submitted` para a aceitação assíncrona da ZapAPI. O e-mail usa o servidor SMTP local de teste. Não use esses mocks em produção.
 
+`php tests/zapapi_sync_smoke.php` simula jobs e eventos do gateway, incluindo entrega, leitura fora de ordem, saída, repetição de cursor, falha de consulta e isolamento entre tenants.
+
 ## Critérios de aceite de publicação
 
 - Lint e testes locais sem falha.
