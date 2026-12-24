@@ -21,7 +21,7 @@ def main() -> int:
                           headers={'X-PubliStation-Worker': worker_token(os.environ.get('FTP_PASSWORD', ''))})
         with build_opener(NoRedirect()).open(request, timeout=120) as response:
             result = json.load(response)
-        expected = ['tenant_isolation', 'opportunity_engine', 'landing_draft', 'campaign_preview', 'attribution']
+        expected = ['tenant_isolation', 'opportunity_engine', 'radar_events_news', 'landing_draft', 'campaign_preview', 'attribution']
         if result.get('ok') is not True or result.get('rolled_back') is not True or result.get('checks') != expected:
             raise ValueError('Invalid smoke result')
         print('Production smoke passed; transaction rolled back:', ', '.join(expected))

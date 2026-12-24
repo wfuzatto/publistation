@@ -26,6 +26,23 @@ function production_smoke(): array {
         $localCalendar=static fn(int $year,string $state): array => annual_events($year);
         if(discover_cities($a,$hotel)<1 || generate_opportunities($a,$hotel,3,$localCalendar)<1) throw new RuntimeException();
         $checks[]=$step;
+        $step='radar_events_news';
+        $signals=[];
+        foreach(['event','news'] as $kind) {
+            $id=add_manual_radar_signal($a,['city_name'=>'São Paulo','state'=>'SP','scope'=>'destination',
+                'kind'=>$kind,'topic'=>'business','title'=>'Smoke '.$kind,'source_url'=>'https://example.test/smoke/'.$kind]);
+            save_radar_signal_review($a,$id,['review_status'=>'approved','topic'=>'business',
+                'starts_on'=>date('Y-m-d',strtotime('+30 days')),'ends_on'=>date('Y-m-d',strtotime('+32 days')),
+                'impact_level'=>4,'impact_reason'=>'Smoke test de demanda']);
+            $signals[]=$id;
+        }
+        generate_opportunities($a,$hotel,3,$localCalendar);
+        $q=$pdo->prepare('SELECT COUNT(*) FROM opportunities WHERE tenant_id=? AND radar_signal_id=?');
+        foreach($signals as $id) {
+            $q->execute([$a,$id]); if((int)$q->fetchColumn()!==1) throw new RuntimeException();
+            $q->execute([$b,$id]); if((int)$q->fetchColumn()!==0) throw new RuntimeException();
+        }
+        $checks[]=$step;
         $step='landing_draft';
         $draft=generate_landing_draft('Oferta de teste','','');
         $q=$pdo->prepare('INSERT INTO landing_pages(tenant_id,title,slug,headline,body,offer) VALUES(?,?,?,?,?,?)');
