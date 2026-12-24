@@ -23,7 +23,8 @@ function production_smoke(): array {
         if((int)$q->fetchColumn()!==0) throw new RuntimeException();
         $checks[]=$step;
         $step='opportunity_engine';
-        if(discover_cities($a,$hotel)<1 || generate_opportunities($a,$hotel,3)<1) throw new RuntimeException();
+        $localCalendar=static fn(int $year,string $state): array => annual_events($year);
+        if(discover_cities($a,$hotel)<1 || generate_opportunities($a,$hotel,3,$localCalendar)<1) throw new RuntimeException();
         $checks[]=$step;
         $step='landing_draft';
         $draft=generate_landing_draft('Oferta de teste','','');

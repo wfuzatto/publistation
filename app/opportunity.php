@@ -161,14 +161,15 @@ function score_opportunity(string $category, float $distance, string $verificati
     $history=origin_booking_points($originBookings);
     return min(100,$distanceScore+$eventScore+$confidence+$market+$history+max(0,min(5,$weekendPoints)));
 }
-function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null): int {
+function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null, ?callable $calendarProvider=null): int {
     $pdo=db(); $q=$pdo->prepare('SELECT * FROM hotels WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$hotelId]); $hotel=$q->fetch(); if(!$hotel) return 0;
     $cities=$pdo->prepare('SELECT * FROM cities WHERE tenant_id=? AND hotel_id=? ORDER BY distance_km'); $cities->execute([$tenant,$hotelId]); $cityRows=$cities->fetchAll();
     if(!$cityRows) $cityRows=[['name'=>$hotel['city'],'state'=>$hotel['state'],'distance_km'=>0,'population'=>null]];
     $bookingHistory=booking_origin_counts($tenant);
     $cityRows=prioritize_cities($cityRows,$bookingHistory,$maxCities);
     $from=new DateTimeImmutable('today'); $to=$from->modify('+15 months'); $events=[]; $observedMedian=observed_booking_median($tenant);
-    for($y=(int)$from->format('Y');$y<=(int)$to->format('Y');$y++) foreach(national_calendar_events($y,(string)$hotel['state']) as $event) {
+    $calendarProvider??='national_calendar_events';
+    for($y=(int)$from->format('Y');$y<=(int)$to->format('Y');$y++) foreach($calendarProvider($y,(string)$hotel['state']) as $event) {
         $d=new DateTimeImmutable($event['date']); if($d >= $from && $d <= $to) $events[]=$event;
     }
     $q=$pdo->prepare("SELECT id,city_name,state,event_date,name,category,verification FROM events WHERE tenant_id=? AND hotel_id=? AND event_date BETWEEN ? AND ?");
