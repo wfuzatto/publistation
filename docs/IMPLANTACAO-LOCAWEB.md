@@ -52,7 +52,7 @@ Mantenha envios desligados até configurar e testar o SMTP de cada hotel e o tok
 
 Para sincronizar estados e respostas de saída, configure em **Monitoramento ZapAPI** um token do mesmo número com `events:read` e `jobs:read`. A primeira sincronização percorre o histórico em lotes. Consulte a última sincronização em Configurações e os estados em **Detalhar entregas**. Se a consulta falhar, o processamento de novos envios WhatsApp desse espaço fica suspenso até a recuperação.
 
-O workflow `Process PubliStation queues` está agendado para invocar `cron.php` por HTTPS autenticado a cada 15 minutos. A criação de execuções agendadas ainda precisa ser confirmada no GitHub Actions. O agendamento do GitHub pode sofrer atrasos. O token é derivado da senha FTP durante o deploy e a execução do workflow. Após rotacionar a senha, publique novamente antes de retomar o processamento. A rota rejeita requisições sem HTTPS, POST e token válido.
+O workflow `Process PubliStation queues` está agendado para invocar `cron.php` por HTTPS autenticado a cada 15 minutos. Em 24/12/2026 foram verificadas execuções automáticas bem-sucedidas às 12:30 e 12:42 UTC. O agendamento do GitHub pode sofrer atrasos ou perder execuções. O token é derivado da senha FTP durante o deploy e a execução do workflow. Após rotacionar a senha, publique novamente antes de retomar o processamento. A rota rejeita requisições sem HTTPS, POST e token válido.
 
 ### Agendador HTTP da Locaweb
 
@@ -66,7 +66,7 @@ O verificador SHA-256 desta instalação fica em `.github/locaweb-scheduler.sha2
 
 Para criar um verificador e token novos em outra instalação, use `-Mode New` com `-TokenFile` fora do repositório e `-HashFile .github/locaweb-scheduler.sha256` em um caminho ainda inexistente. Faça o deploy do novo verificador e atualize a tarefa no painel. Não versione o arquivo `.clixml`. Para conferir a última execução da tarefa HTTP, use `-Mode Check -TokenFile <arquivo> -Url https://publistation1.websiteseguro.com/scheduler.php`. A consulta é somente leitura. Se o domínio definitivo tiver certificado válido, a URL pode ser trocada por ele.
 
-Na hospedagem deste projeto foi cadastrada uma tarefa CLI diária às 02:01 no horário do servidor. O caminho foi verificado pelo diagnóstico autenticado. A primeira execução automática ainda precisa ser confirmada pelo horário de conclusão exibido no radar. Em outras instalações, configure o cron CLI da hospedagem para chamar o worker. A [documentação da Locaweb](https://www.locaweb.com.br/ajuda/wiki/como-usar-o-agendador-de-tarefas-hospedagem-de-sites/) informa restrição de horários para comandos cron em máquinas compartilhadas. Confira as opções do plano.
+O diagnóstico autenticado verificou o caminho da tarefa CLI diária informada para as 02:01 no horário do servidor. Sua execução automática ainda não foi confirmada. Em outras instalações, configure o cron CLI da hospedagem para chamar o worker. A [documentação da Locaweb](https://www.locaweb.com.br/ajuda/wiki/como-usar-o-agendador-de-tarefas-hospedagem-de-sites/) informa restrição de horários para comandos cron em máquinas compartilhadas. Confira as opções do plano.
 
 ```text
 php /home/<LOGIN_FTP>/public_html/worker.php --limit=25 --municipal-limit=1 --automation-limit=1
