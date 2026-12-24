@@ -12,6 +12,15 @@ $token=$_POST['scheduler_token']??'';
 if(!is_string($token) || !scheduler_request_authorized($token,envv('SCHEDULER_TOKEN_SHA256'),$secure,(string)($_SERVER['REQUEST_METHOD']??''))) {
     http_response_code(404); echo '{"ok":false}'; exit;
 }
+if(($_POST['smoke']??'')==='1') {
+    try {
+        require __DIR__.'/app/production_smoke.php';
+        $result=production_smoke();
+        if(!$result['ok']) http_response_code(503);
+        echo json_encode($result);
+    } catch(Throwable) { http_response_code(503); echo '{"ok":false}'; }
+    exit;
+}
 if(($_POST['probe']??'')==='1') {
     try {
         $rows=db()->query('SELECT id,last_completed_at,last_error FROM worker_heartbeat WHERE id IN (1,2)')->fetchAll(PDO::FETCH_UNIQUE);

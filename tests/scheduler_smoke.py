@@ -45,9 +45,13 @@ try:
     assert call()[0] == 404
     assert call('?scheduler_token=invalid', {'probe': '1'})[0] == 404
     assert call('', {'scheduler_token': '0' * 64, 'probe': '1'})[0] == 404
+    assert call('', {'scheduler_token': '0' * 64, 'smoke': '1'})[0] == 404
     assert call('?insecure=1', {'scheduler_token': token, 'probe': '1'})[0] == 404
     status, probe = call('', {'scheduler_token': token, 'probe': '1'})
     assert status == 200 and probe['ok'] and probe['mode'] == 'probe'
+    status, smoke = call('', {'scheduler_token': token, 'smoke': '1'})
+    assert status == 200 and smoke['ok'] and smoke['rolled_back']
+    assert smoke['checks'] == ['tenant_isolation', 'opportunity_engine', 'landing_draft', 'campaign_preview', 'attribution']
     assert call('', {'scheduler_token': token}) == (200, {'ok': True})
     status, probe = call('', {'scheduler_token': token, 'probe': '1'})
     assert status == 200 and probe['last_completed_at'] and probe['last_error'] == 0

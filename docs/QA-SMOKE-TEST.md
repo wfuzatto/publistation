@@ -49,3 +49,9 @@ Para QA local, os mocks `tests/mock_brave.php`, `tests/mock_zapapi.php` e `tests
 - Dois tenants com contatos diferentes veem somente os próprios registros.
 - Arquivos `.env`, credenciais, banco e artefatos locais ausentes do commit.
 - Workflow GitHub Actions publica por FTP simples na porta 21 e verifica a resposta HTTP após o upload.
+
+## Smoke transacional em produção
+
+Após o deploy, o workflow chama a rota autenticada de smoke. Ela cria dois espaços temporários em uma transação, verifica isolamento, descoberta de cidades, geração de oportunidades, rascunho de landing page, prévia de campanha, link rastreado e atribuição de reserva. A transação é revertida ao final. O teste usa o rascunho local, desliga os envios apenas naquela requisição e não chama provedores externos.
+
+O resultado informa os passos concluídos sem retornar dados de hóspedes ou credenciais. Uma falha impede a conclusão do workflow de publicação.

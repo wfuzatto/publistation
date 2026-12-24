@@ -9,6 +9,15 @@ $secure=(!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS'])!=='o
 if(!worker_request_authorized((string)($_SERVER['HTTP_X_PUBLISTATION_WORKER']??''),envv('WORKER_TOKEN'),$secure,(string)($_SERVER['REQUEST_METHOD']??''))) {
     http_response_code(404); echo '{"ok":false}'; exit;
 }
+if(isset($_GET['smoke'])) {
+    try {
+        require __DIR__.'/app/production_smoke.php';
+        $result=production_smoke();
+        if(!$result['ok']) http_response_code(503);
+        echo json_encode($result);
+    } catch(Throwable) { http_response_code(503); echo '{"ok":false}'; }
+    exit;
+}
 if(isset($_GET['diagnostics'])) {
     $extensions=[]; foreach(['pdo_mysql','curl','mbstring','openssl','iconv'] as $extension) $extensions[$extension]=extension_loaded($extension);
     $account=(string)($_SERVER['HTTP_X_PUBLISTATION_ACCOUNT']??'');
