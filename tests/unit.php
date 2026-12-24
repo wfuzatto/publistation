@@ -4,6 +4,7 @@ require dirname(__DIR__).'/app/bootstrap.php';
 require dirname(__DIR__).'/app/opportunity.php';
 require dirname(__DIR__).'/app/campaigns.php';
 require dirname(__DIR__).'/app/worker.php';
+require dirname(__DIR__).'/app/landing_ai.php';
 $tests=0;
 function check(bool $condition,string $name): void { global $tests; $tests++; if(!$condition) throw new RuntimeException('FAIL '.$name); echo 'PASS '.$name.PHP_EOL; }
 $originalTimezone=date_default_timezone_get(); date_default_timezone_set('UTC');
@@ -53,4 +54,15 @@ $templateComponents='[{"type":"body","parameters":[{"type":"text","text":"Nome c
 check(count(parse_template_components($templateComponents))===1,'componentes JSON de template WhatsApp aceitos');
 $invalidComponents=false; try { parse_template_components('{"type":"body"}'); } catch(RuntimeException) { $invalidComponents=true; }
 check($invalidComponents,'componentes WhatsApp inválidos rejeitados');
+$localDraft=generate_landing_draft('Fim de semana romântico','','gpt-4o-mini');
+check($localDraft['slug']==='fim-de-semana-romantico'&&$localDraft['offer']!==''&&str_contains($localDraft['body'],'romântico'),'rascunho local preenche os campos sem chave de IA');
+$aiDraft=generate_landing_draft('Férias de julho','test-key','gpt-4o-mini',static function(array $payload,string $key): array {
+    if($key!=='test-key'||$payload['response_format']['type']!=='json_object'||$payload['messages'][1]['content']!=='Férias de julho') throw new RuntimeException('Payload inválido');
+    return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode(['title'=>'Férias','slug'=>'ferias','headline'=>'Férias no hotel','body'=>'Consulte as opções de estadia.','offer'=>'Consultar'])]]]];
+});
+check($aiDraft['headline']==='Férias no hotel'&&$aiDraft['slug']==='ferias','resposta estruturada da IA preenche rascunho validado');
+$rejected=false; try { generate_landing_draft('Tema','test-key','model',static fn()=>['choices'=>[['finish_reason'=>'length','message'=>['content'=>'{}']]]]); } catch(RuntimeException) { $rejected=true; }
+check($rejected,'resposta incompleta da IA não é publicada');
+$rejected=false; try { validate_landing_draft(['title'=>'Teste','headline'=>'Título','body'=>'Texto','offer'=>'']); } catch(RuntimeException) { $rejected=true; }
+check($rejected,'rascunho sem chamada para ação é rejeitado');
 echo 'Unit tests concluídos: '.$tests.PHP_EOL;

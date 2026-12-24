@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/app/bootstrap.php';
 require __DIR__.'/app/opportunity.php';
 require __DIR__.'/app/campaigns.php';
+require __DIR__.'/app/landing_ai.php';
 header('Referrer-Policy: same-origin');
 
 if(isset($_GET['health'])) {
@@ -142,7 +143,13 @@ try {
             if($lead) { $s=$pdo->prepare("UPDATE leads SET stage='booked' WHERE id=? AND tenant_id=?"); $s->execute([$lead,$tenant]); }
             activity('booking',$bookingId,'created',['lead_id'=>$lead?:null,'amount'=>(float)$amount]); flash('Reserva registrada para atribuição.'); redirect('?page=funnel');
         }
-        if($action==='save_landing') { $title=trim((string)$_POST['title']); $slug=trim(strtolower((string)$_POST['slug'])); $slug=trim(preg_replace('/[^a-z0-9-]+/','-',iconv('UTF-8','ASCII//TRANSLIT',$slug)),'-'); if($slug==='') $slug='oferta-'.substr(bin2hex(random_bytes(3)),0,6); $q=$pdo->prepare('INSERT INTO landing_pages(tenant_id,title,slug,headline,body,offer) VALUES(?,?,?,?,?,?)'); $q->execute([$tenant,$title,$slug,trim((string)$_POST['headline']),trim((string)$_POST['body']),trim((string)$_POST['offer'])]); $pageId=(int)$pdo->lastInsertId(); activity('landing',$pageId,'published',['slug'=>$slug]); flash('Landing page publicada: /?landing='.current_user()['tenant_slug'].'/'.$slug); redirect('?page=landing'); }
+        if($action==='save_landing') {
+            $draft=validate_landing_draft($_POST);
+            $q=$pdo->prepare('INSERT INTO landing_pages(tenant_id,title,slug,headline,body,offer) VALUES(?,?,?,?,?,?)');
+            $q->execute([$tenant,$draft['title'],$draft['slug'],$draft['headline'],$draft['body'],$draft['offer']]);
+            $pageId=(int)$pdo->lastInsertId(); activity('landing',$pageId,'published',['slug'=>$draft['slug']]);
+            flash('Landing page publicada: /?landing='.current_user()['tenant_slug'].'/'.$draft['slug']); redirect('?page=landing');
+        }
         if($action==='save_campaign') {
             $channel=(string)($_POST['channel']??''); if(!in_array($channel,['email','whatsapp'],true)) throw new RuntimeException('Canal inválido.');
             $name=trim((string)($_POST['name']??'')); $body=trim((string)($_POST['body']??''));
@@ -165,7 +172,12 @@ try {
         if($action==='send_campaign') { $result=queue_campaign($tenant,(int)$_POST['campaign_id']); flash($result['status']==='preview'?'Prévia registrada para '.$result['count'].' contatos consentidos. Nenhuma mensagem foi enviada.':$result['count'].' mensagens colocadas na fila. O worker de campanhas processa os envios via cron.'); redirect('?page=campaigns'); }
         if($action==='save_settings') { $privacyUrl=trim((string)($_POST['privacy_url']??'')); $privacyEmail=trim((string)($_POST['privacy_contact_email']??'')); $mailFrom=trim((string)($_POST['mail_from']??'')); if($privacyUrl!==''&&(!filter_var($privacyUrl,FILTER_VALIDATE_URL)||!preg_match('/^https?:\/\//i',$privacyUrl))) throw new RuntimeException('O aviso de privacidade deve usar uma URL HTTP ou HTTPS válida.'); if(($privacyEmail!==''&&!valid_email_address($privacyEmail))||($mailFrom!==''&&!valid_email_address($mailFrom))) throw new RuntimeException('Confira os endereços de e-mail configurados.'); foreach(['zapapi_token','openai_api_key','brave_api_key','mail_from','mail_from_name','smtp_host','smtp_port','smtp_username','smtp_password','smtp_encryption','privacy_url','privacy_contact_email'] as $key) { $val=trim((string)($_POST[$key]??'')); if($val!=='') setting_put($tenant,$key,secret_encrypt($val)); } setting_put($tenant,'ai_model',trim((string)($_POST['ai_model']??'gpt-4o-mini'))); activity('settings',0,'updated',['integrations'=>true]); flash('Configurações salvas. Chaves e dados do provedor são armazenados cifrados no banco.'); redirect('?page=settings'); }
         if($action==='create_team_user') { if(current_user()['role']!=='owner') throw new RuntimeException('Somente o proprietário pode gerenciar a equipe.'); $name=trim((string)$_POST['name']);$email=strtolower(trim((string)$_POST['email']));$password=(string)$_POST['password'];$role=(string)$_POST['role'];if($name===''||!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($password)<12||!in_array($role,['manager','marketer','sales','viewer'],true))throw new RuntimeException('Informe nome, e-mail válido, senha com 12 caracteres e perfil permitido.');$q=$pdo->prepare('INSERT INTO users(tenant_id,name,email,password_hash,role,must_change_password) VALUES(?,?,?,?,?,1)');$q->execute([$tenant,$name,$email,password_hash($password,PASSWORD_DEFAULT),$role]);activity('user',(int)$pdo->lastInsertId(),'created',['role'=>$role]);flash('Acesso criado. A nova pessoa terá de trocar a senha no primeiro login.');redirect('?page=team'); }
-        if($action==='ai_copy') { $topic=trim((string)$_POST['topic']); $key=secret_decrypt(setting_get($tenant,'openai_api_key')); if($key==='') { $body='Planeje sua próxima viagem com uma experiência acolhedora, localização privilegiada e condições especiais para reservar com antecedência. Fale com nossa equipe e descubra a melhor data para aproveitar.'; flash('Texto-base criado localmente. Para geração por IA, adicione uma chave de API em Configurações.','info'); } else { $prompt='Crie uma copy curta e persuasiva em português para landing page de hotelaria. Tema: '.$topic.'. Retorne somente: título, parágrafo e CTA.'; $ch=curl_init('https://api.openai.com/v1/chat/completions'); curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>35,CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$key,'Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode(['model'=>setting_get($tenant,'ai_model','gpt-4o-mini'),'messages'=>[['role'=>'user','content'=>$prompt]]])]); $resp=curl_exec($ch); $status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); curl_close($ch); $json=json_decode((string)$resp,true); if($status>=300 || empty($json['choices'][0]['message']['content'])) throw new RuntimeException('A API de IA não retornou texto. Verifique chave, modelo e saldo.'); $body=$json['choices'][0]['message']['content']; } $_SESSION['ai_copy']=$body; redirect('?page=landing&compose=1'); }
+        if($action==='ai_copy') {
+            $key=secret_decrypt(setting_get($tenant,'openai_api_key'));
+            $_SESSION['landing_draft']=generate_landing_draft((string)($_POST['topic']??''),$key,setting_get($tenant,'ai_model','gpt-4o-mini'));
+            flash($key===''?'Rascunho local preparado. Configure a chave OpenAI para gerar com IA.':'Rascunho gerado. Revise os campos antes de publicar.','info');
+            redirect('?page=landing');
+        }
     }
 } catch(Throwable $e) {
     if(isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) $pdo->rollBack();

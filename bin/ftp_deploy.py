@@ -28,6 +28,7 @@ RUNTIME_FILES = [
     Path("data/LICENSE-municipalities.txt"),
     Path("app/bootstrap.php"),
     Path("app/campaigns.php"),
+    Path("app/landing_ai.php"),
     Path("app/opportunity.php"),
     Path("app/worker.php"),
     Path("app/pages.php"),

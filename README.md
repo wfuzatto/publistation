@@ -12,7 +12,7 @@ Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A a
 - CRM com cidade de origem opcional, UTMs, autorização de contato, descadastro e etapas do funil. Reservas atribuídas alimentam o sinal de cidades com histórico conhecido.
 - Landing pages públicas de captura com consentimento separado para responder ao pedido e para receber marketing, aviso de privacidade, honeypot básico e registro de visitas/conversões.
 - Campanhas de e-mail e WhatsApp. Prévia segura por padrão, fila em lotes, SMTP/mail() e ZapAPI com modelo aprovado, variáveis de template e idempotência.
-- Assistente de copy com OpenAI quando a chave por tenant é configurada, além de texto-base local.
+- Criador de rascunhos de landing page com OpenAI por tenant. O assistente preenche nome, slug, título, descrição e chamada para ação para revisão antes da publicação. Sem chave, prepara um modelo local.
 - Registro de reservas e atribuição, painel e trilha de atividade do tenant.
 
 ## Instalação local com XAMPP

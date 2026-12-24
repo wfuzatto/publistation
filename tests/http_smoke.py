@@ -59,6 +59,11 @@ opportunities = request('/?page=opportunities')
 queued = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'action': 'queue_holiday_search', 'search_year': __import__('datetime').date.today().year})
 assert 'pesquisas municipais aguardam' in queued, 'Municipal holiday jobs were not queued'
 landing_form = request('/?page=landing')
+draft_page = request('/?page=landing', {'_csrf': csrf(landing_form), 'action': 'ai_copy', 'topic': 'Fim de semana romântico'})
+assert 'Rascunho local preparado' in draft_page and 'value="fim-de-semana-romantico"' in draft_page, 'Landing draft did not prefill editable fields'
+assert 'name="headline" value="Sua próxima estadia' in draft_page and 'name="offer" value="Consultar disponibilidade"' in draft_page, 'Landing draft missing headline or CTA'
+assert 'Páginas publicadas' in draft_page and 'Abrir página' not in draft_page, 'Draft was published before review'
+landing_form = request('/?page=landing')
 request('/?page=landing', {'_csrf': csrf(landing_form), 'action': 'save_landing', 'title': 'HTTP smoke offer', 'slug': 'http-smoke', 'headline': 'Uma estadia de teste', 'body': 'Conteúdo de validação local.', 'offer': 'Consultar disponibilidade'})
 query = 'landing=' + tenant_slug + '/http-smoke&' + urlencode({'utm_source': 'qa', 'utm_medium': 'http', 'utm_campaign': 'smoke'})
 public = request('/?' + query)
