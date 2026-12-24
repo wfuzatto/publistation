@@ -2,7 +2,10 @@ name: Process PubliStation queues
 
 on:
   schedule:
-    - cron: '4,19,34,49 * * * *'
+    - cron: '4 * * * *'
+    - cron: '19 * * * *'
+    - cron: '34 * * * *'
+    - cron: '49 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -22,4 +25,7 @@ jobs:
         env:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           WORKER_URL: ${{ vars.LOCAWEB_PREVIEW_URL || format('https://{0}.websiteseguro.com', secrets.FTP_USERNAME || vars.FTP_USERNAME) }}
-        run: python3 bin/run_remote_worker.py
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          echo "Trigger schedule: ${SCHEDULE:-manual}"
+          python3 bin/run_remote_worker.py
