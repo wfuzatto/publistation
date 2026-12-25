@@ -1,5 +1,13 @@
 # Motor de oportunidades
 
+## Origem do público e destino da hospedagem
+
+A oferta sempre se refere ao hotel cadastrado e à sua cidade. A origem do público identifica o município onde o hotel pode prospectar hóspedes. A ocasião pode ocorrer na origem, no destino ou ter abrangência estadual, nacional ou sazonal. Réveillon, por exemplo, é um gatilho sazonal e não indica um evento na cidade de origem.
+
+A área de prospecção mostra a quantidade de municípios cadastrados, quantos estão no raio e a população residente de cada município e do conjunto com dados disponíveis. A referência é o [Censo 2022 do IBGE](https://servicodados.ibge.gov.br/api/v3/agregados/4709/periodos/2022/variaveis/93?localidades=N6%5Ball%5D). O total não estima a quantidade de hóspedes ou de contatos consentidos. Municípios sem correspondência no Censo são sinalizados e ficam fora da soma.
+
+O radar exibe separadamente o local ou a abrangência da ocasião e a origem do público. Recomendações antigas sem metadados suficientes podem aparecer como abrangência não identificada até o próximo recálculo.
+
 ## Responsabilidade no PubliStation
 
 O motor de oportunidades é um módulo nativo do PubliStation, plataforma web multitenant. Cada cálculo é executado no contexto do tenant do hotel e usa dados restritos a ele. Sua unidade de análise é **tenant/hotel × cidade de origem × ocasião × datas da estadia**. A recomendação precisa explicar por que esse mercado, essas noites e esse prazo foram escolhidos.

@@ -27,6 +27,12 @@ function production_smoke(): array {
         $localCalendar=static fn(int $year,string $state): array => annual_events($year);
         if(discover_cities($a,$hotel)<1 || generate_opportunities($a,$hotel,3,$localCalendar)<1) throw new RuntimeException();
         $checks[]=$step;
+        $step='city_market';
+        $summary=city_census_summary([['name'=>'São Lourenço','state'=>'MG','distance_km'=>0]],10);
+        $q=$pdo->prepare("SELECT COUNT(*) FROM opportunities WHERE tenant_id=? AND hotel_id=? AND occasion_scope IN ('seasonal','national','state','origin','destination')");
+        $q->execute([$a,$hotel]);
+        if($summary['population_total']!==44798 || (int)$q->fetchColumn()<1) throw new RuntimeException();
+        $checks[]=$step;
         $step='ai_campaign_studio';
         $pdo->prepare("UPDATE leads SET origin_city='São Paulo / SP',stage='qualified' WHERE tenant_id=? AND id=?")->execute([$a,$lead]);
         $cities=ai_cities('São Paulo / SP');

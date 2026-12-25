@@ -41,6 +41,8 @@ RUNTIME_FILES = [
     Path("app/radar_panel.php"),
     Path("app/worker.php"),
     Path("app/pages.php"),
+    Path("app/city_census_panel.php"),
+    Path("app/opportunity_table.php"),
     Path("app/public_landing.php"),
     Path("assets/app.css"),
     Path("worker.php"),

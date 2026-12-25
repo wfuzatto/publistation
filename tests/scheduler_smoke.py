@@ -51,7 +51,7 @@ try:
     assert status == 200 and probe['ok'] and probe['mode'] == 'probe'
     status, smoke = call('', {'scheduler_token': token, 'smoke': '1'})
     assert status == 200 and smoke['ok'] and smoke['rolled_back']
-    assert smoke['checks'] == ['tenant_isolation', 'opportunity_engine', 'ai_campaign_studio', 'radar_events_news', 'landing_draft', 'campaign_preview', 'attribution']
+    assert smoke['checks'] == ['tenant_isolation', 'opportunity_engine', 'city_market', 'ai_campaign_studio', 'radar_events_news', 'landing_draft', 'campaign_preview', 'attribution']
     assert call('', {'scheduler_token': token}) == (200, {'ok': True})
     status, probe = call('', {'scheduler_token': token, 'probe': '1'})
     assert status == 200 and probe['last_completed_at'] and probe['last_error'] == 0

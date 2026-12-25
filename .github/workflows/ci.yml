@@ -55,6 +55,8 @@ jobs:
         run: php tests/zapapi_sync_smoke.php
       - name: Radar discovery smoke test
         run: php tests/radar_discovery_smoke.php
+      - name: Census and hotel market smoke test
+        run: php tests/city_market_smoke.php
       - name: HTTP smoke test
         run: |
           APP_DEBUG=1 php -S 127.0.0.1:8080 -t . >/tmp/publistation-php.log 2>&1 &

@@ -59,6 +59,7 @@ jobs:
           php tests/qa.php
           php tests/zapapi_sync_smoke.php
           php tests/radar_discovery_smoke.php
+          php tests/city_market_smoke.php
           APP_DEBUG=1 php -S 127.0.0.1:8080 -t . >/tmp/publistation-php.log 2>&1 &
           server_pid=$!
           php -S 127.0.0.1:8086 tests/mock_brave.php >/tmp/publistation-brave-mock.log 2>&1 &
@@ -202,7 +203,7 @@ jobs:
               python3 bin/diagnose_remote.py "$base" || true
               exit 1
             fi
-            printf '%s' "$response" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("ok") is True and data.get("app")=="PubliStation" and data.get("schema",0)>=14, "Invalid deployed health response"'
+            printf '%s' "$response" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("ok") is True and data.get("app")=="PubliStation" and data.get("schema",0)>=15, "Invalid deployed health response"'
             html=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "${base%/}/")
             [[ "$html" == *PubliStation* ]] || { echo 'The application page did not render.' >&2; exit 1; }
             status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --proto '=https' "${base%/}/app/runtime-config.php")

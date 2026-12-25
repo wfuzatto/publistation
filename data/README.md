@@ -4,4 +4,6 @@
 
 Municípios criados após o Censo 2022 podem não ter população registrada. As coordenadas são pontos de referência e as distâncias calculadas são em linha reta.
 
+Na configuração do hotel, o PubliStation associa cada município cadastrado à população residente do Censo 2022 por nome e UF normalizados. Os totais contam cada município uma vez e indicam a cobertura dos dados. Municípios sem correspondência ficam fora da soma. A população residente serve como referência de escala e não representa a quantidade de contatos disponíveis ou de potenciais hóspedes qualificados.
+
 Para atualizar os dados, execute `python bin/update_municipalities.py` na raiz do projeto. O script valida os códigos, as coordenadas e a quantidade de municípios antes de gravar os arquivos.

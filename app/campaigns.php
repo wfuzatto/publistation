@@ -5,11 +5,14 @@ require_once __DIR__.'/opportunity.php';
 function campaign_delivery_enabled(): bool { return envv('CAMPAIGN_DELIVERY_ENABLED','0')==='1'; }
 
 function campaign_audience_for_opportunity(int $tenant,int $opportunityId): array {
-    $q=db()->prepare('SELECT city_name,state,event_name,event_date,campaign_start FROM opportunities WHERE tenant_id=? AND id=?');
+    $q=db()->prepare('SELECT o.city_name,o.state,o.event_name,o.event_date,o.campaign_start,o.occasion_scope,o.occasion_city,o.occasion_state,
+        h.city hotel_city,h.state hotel_state FROM opportunities o JOIN hotels h ON h.id=o.hotel_id AND h.tenant_id=o.tenant_id
+        WHERE o.tenant_id=? AND o.id=?');
     $q->execute([$tenant,$opportunityId]); $row=$q->fetch();
     $state=$row?brazil_state_code((string)$row['state']):null;
     if(!$row || $state===null || trim((string)$row['city_name'])==='') throw new RuntimeException('Oportunidade não encontrada ou sem cidade e UF válidas neste espaço.');
-    return ['city'=>$row['city_name'],'state'=>$state,'event'=>$row['event_name'],'event_date'=>$row['event_date'],'suggested_start'=>$row['campaign_start']];
+    return ['city'=>$row['city_name'],'state'=>$state,'event'=>$row['event_name'],'event_date'=>$row['event_date'],'suggested_start'=>$row['campaign_start'],
+        'hotel_city'=>$row['hotel_city'],'hotel_state'=>$row['hotel_state'],'occasion_scope'=>$row['occasion_scope']];
 }
 
 function campaign_audience_decode(?string $raw): ?array {

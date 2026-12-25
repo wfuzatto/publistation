@@ -67,7 +67,9 @@ function ai_create_plan(int $tenant,string $brief,array $cities,?int $opportunit
 function ai_context(int $tenant,array $plan): string {
     $q=db()->prepare('SELECT name,city,state FROM hotels WHERE tenant_id=?'); $q->execute([$tenant]); $hotel=$q->fetch();
     $brand=setting_get($tenant,'ai_brand_voice','Comunicação acolhedora e objetiva.');
-    $context=['hotel'=>$hotel,'marca'=>$brand,'necessidade'=>$plan['brief'],'cidades_alvo'=>ai_decode($plan['cities_json'])];
+    $context=['hotel'=>$hotel,'destino_hospedagem'=>['cidade'=>$hotel['city']??'','uf'=>$hotel['state']??''],
+        'instrucao_comercial'=>'Venda exclusivamente a hospedagem deste hotel na cidade do hotel. As cidades-alvo são origens dos hóspedes.',
+        'marca'=>$brand,'necessidade'=>$plan['brief'],'cidades_alvo'=>ai_decode($plan['cities_json'])];
     $q=db()->prepare("SELECT l.origin_city,COUNT(DISTINCT b.id) bookings FROM leads l JOIN bookings b ON b.tenant_id=l.tenant_id AND b.lead_id=l.id
         WHERE l.tenant_id=? AND l.origin_city IS NOT NULL AND b.created_at>=DATE_SUB(NOW(),INTERVAL 24 MONTH)
         GROUP BY l.origin_city ORDER BY bookings DESC LIMIT 10");

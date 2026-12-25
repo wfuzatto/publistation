@@ -162,10 +162,41 @@ function score_opportunity(string $category, float $distance, string $verificati
     $history=origin_booking_points($originBookings);
     return min(100,$distanceScore+$eventScore+$confidence+$market+$history+max(0,min(5,$weekendPoints)));
 }
+function opportunity_occasion(array $event,array $hotel): ?array {
+    $signal=$event['signal']??null;
+    if($signal) return ['scope'=>$signal['scope'],'city'=>$signal['city_name'],'state'=>$signal['state'],'category'=>'signal_'.$signal['kind']];
+    $category=(string)$event['category'];
+    if($category==='municipal') return ['scope'=>'origin','city'=>$event['city']??null,'state'=>$event['state']??null,'category'=>$category];
+    if($category==='hotel') {
+        if(!empty($event['manual'])) {
+            if(normalized_city_key((string)($event['city']??''))!==normalized_city_key((string)$hotel['city']) ||
+                strtoupper((string)($event['state']??''))!==strtoupper((string)$hotel['state'])) return null;
+            return ['scope'=>'destination','city'=>$hotel['city'],'state'=>$hotel['state'],'category'=>$category];
+        }
+        return ['scope'=>'seasonal','city'=>null,'state'=>null,'category'=>$category];
+    }
+    if(($event['scope']??'')==='state') return ['scope'=>'state','city'=>null,'state'=>$event['state']??$hotel['state'],'category'=>$category];
+    return ['scope'=>'national','city'=>null,'state'=>null,'category'=>$category];
+}
+function opportunity_occasion_label(array $opportunity): string {
+    $scope=(string)($opportunity['occasion_scope']??'unknown');
+    $place=trim((string)($opportunity['occasion_city']??''));
+    $state=trim((string)($opportunity['occasion_state']??''));
+    $location=$place!==''?$place.($state!==''?' / '.$state:''):'';
+    return match($scope) {
+        'origin'=>'Sinal na origem'.($location!==''?' · '.$location:''),
+        'destination'=>'Sinal no destino'.($location!==''?' · '.$location:''),
+        'state'=>'Calendário estadual'.($state!==''?' · '.$state:''),
+        'national'=>'Calendário nacional',
+        'seasonal'=>'Data de interesse hoteleiro',
+        default=>'Local da ocasião não identificado'
+    };
+}
 function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null, ?callable $calendarProvider=null): int {
     $pdo=db(); $q=$pdo->prepare('SELECT * FROM hotels WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$hotelId]); $hotel=$q->fetch(); if(!$hotel) return 0;
     $cities=$pdo->prepare('SELECT * FROM cities WHERE tenant_id=? AND hotel_id=? ORDER BY distance_km'); $cities->execute([$tenant,$hotelId]); $cityRows=$cities->fetchAll();
     if(!$cityRows) $cityRows=[['name'=>$hotel['city'],'state'=>$hotel['state'],'distance_km'=>0,'population'=>null]];
+    $cityRows=attach_census_population($cityRows);
     $bookingHistory=booking_origin_counts($tenant);
     $cityRows=prioritize_cities($cityRows,$bookingHistory,$maxCities);
     $from=new DateTimeImmutable('today'); $to=$from->modify('+15 months'); $events=[]; $observedMedian=observed_booking_median($tenant);
@@ -175,7 +206,7 @@ function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null,
     }
     $q=$pdo->prepare("SELECT id,city_name,state,event_date,name,category,verification FROM events WHERE tenant_id=? AND hotel_id=? AND event_date BETWEEN ? AND ?");
     $q->execute([$tenant,$hotelId,$from->format('Y-m-d'),$to->format('Y-m-d')]);
-    foreach($q->fetchAll() as $ev) $events[]=['id'=>(int)$ev['id'],'city'=>$ev['city_name'] ?: $hotel['city'],'state'=>$ev['state'] ?: $hotel['state'],'name'=>$ev['name'],'date'=>$ev['event_date'],'category'=>$ev['category'],'verification'=>$ev['verification']];
+    foreach($q->fetchAll() as $ev) $events[]=['id'=>(int)$ev['id'],'city'=>$ev['city_name'] ?: $hotel['city'],'state'=>$ev['state'] ?: $hotel['state'],'name'=>$ev['name'],'date'=>$ev['event_date'],'category'=>$ev['category'],'verification'=>$ev['verification'],'manual'=>true];
     $q=$pdo->prepare("SELECT * FROM radar_signals WHERE tenant_id=? AND hotel_id=? AND review_status='approved'
         AND starts_on IS NOT NULL AND ends_on>=? AND starts_on<=?");
     $q->execute([$tenant,$hotelId,$from->format('Y-m-d'),$to->format('Y-m-d')]);
@@ -184,11 +215,12 @@ function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null,
     $ownTransaction=!$pdo->inTransaction(); if($ownTransaction) $pdo->beginTransaction();
     try {
     $del=$pdo->prepare("DELETE FROM opportunities WHERE tenant_id=? AND hotel_id=? AND status='suggested'"); $del->execute([$tenant,$hotelId]);
-    $insert=$pdo->prepare('INSERT INTO opportunities(tenant_id,hotel_id,event_id,city_name,state,event_name,event_date,distance_km,score,campaign_start,lead_days,rationale,radar_signal_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)'); $count=0;
+    $insert=$pdo->prepare('INSERT INTO opportunities(tenant_id,hotel_id,event_id,city_name,state,event_name,event_date,distance_km,score,campaign_start,lead_days,rationale,radar_signal_id,occasion_scope,occasion_city,occasion_state,occasion_category) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'); $count=0;
     foreach($events as $event) foreach($cityRows as $city) {
+        $occasion=opportunity_occasion($event,$hotel); if($occasion===null) continue;
         $signal=$event['signal']??null;
         if($signal && $signal['scope']==='origin' && (normalized_city_key($signal['city_name'])!==normalized_city_key($city['name']) || $signal['state']!==$city['state'])) continue;
-        if(($event['scope']??'')==='state' && strtoupper((string)($city['state']??''))!==strtoupper((string)$hotel['state'])) continue;
+        if($occasion['scope']==='state' && strtoupper((string)($city['state']??''))!==strtoupper((string)$occasion['state'])) continue;
         if($event['category']==='municipal' && isset($event['city']) && (normalized_city_key($event['city'])!==normalized_city_key($city['name']) || strtoupper((string)$event['state'])!==strtoupper((string)$city['state']))) continue;
         $distance=(float)$city['distance_km']; if($distance>(int)$hotel['radius_km']) continue;
         $verification=$event['verification'] ?? 'national';
@@ -203,14 +235,16 @@ function generate_opportunities(int $tenant, int $hotelId, ?int $maxCities=null,
         $cityHistory=$originBookings===null?'histórico de reserva por origem indisponível (0 de 15 pontos)':$originBookings.' reservas atribuídas com origem nesta cidade nos últimos 24 meses ('.$historyPoints.' de 15 pontos de histórico)';
         $weekendWhy=$weekendContext!==null?'; '.$weekendContext.' ('.$weekendPoints.' de 5 pontos de janela)':'';
         $sourceWhy=$verification==='national'?'calendário nacional':($verification==='verified'?'fonte do evento verificada':'confirme a fonte e a disponibilidade antes de investir');
-        $reason=sprintf('Cidade a %.1f km do hotel; evento %s; preparação recomendada de %d dias%s%s; %s; %s.', $distance, $event['category']==='municipal'?'municipal':($event['category']==='hotel'?'de demanda hoteleira':'nacional'), $days, $history, $weekendWhy, $cityHistory, $sourceWhy);
+        $reason=sprintf('Público em %s/%s, a %.1f km do hotel em %s/%s. Preparação recomendada de %d dias%s%s; %s; %s.',
+            $city['name'],$city['state'],$distance,$hotel['city'],$hotel['state'],$days,$history,$weekendWhy,$cityHistory,$sourceWhy);
         if($signal) {
             $score=max(0,min(100,$score+((int)$signal['impact_level']-3)*3));
             $reason=sprintf('Sinal de %s em %s/%s, impacto %d/5. %s. Fonte: %s. Antecedência sugerida de %d dias; %s.',
                 $signal['kind']==='news'?'notícia':'evento',$signal['city_name'],$signal['state'],(int)$signal['impact_level'],
                 $signal['impact_reason'],$signal['source_url'],$days,$cityHistory);
         }
-        $insert->execute([$tenant,$hotelId,$event['id']??null,$city['name'],$city['state'],$event['name'],$event['date'],$distance,$score,$start->format('Y-m-d'),$days,$reason,$signal['id']??null]); $count++;
+        $insert->execute([$tenant,$hotelId,$event['id']??null,$city['name'],$city['state'],$event['name'],$event['date'],$distance,$score,$start->format('Y-m-d'),$days,$reason,$signal['id']??null,
+            $occasion['scope'],$occasion['city'],$occasion['state'],$occasion['category']]); $count++;
     }
     if($ownTransaction) $pdo->commit();
     return $count;
@@ -233,6 +267,36 @@ function municipality_reference(): array {
         if(count($result)<5500) throw new RuntimeException('Cadastro municipal local incompleto.');
         return $rows=$result;
     } finally { fclose($file); }
+}
+function attach_census_population(array $cities): array {
+    static $index=null;
+    if($index===null) {
+        $index=[];
+        foreach(municipality_reference() as $row) $index[normalized_city_key($row['name']).'|'.$row['state']]=$row;
+    }
+    foreach($cities as &$city) {
+        $key=normalized_city_key((string)$city['name']).'|'.strtoupper((string)($city['state']??''));
+        $reference=$index[$key]??null;
+        $city['ibge_code']=$reference['ibge_code']??null;
+        $city['census_population']=$reference['population']??null;
+        if($city['census_population']!==null) $city['population']=$city['census_population'];
+    }
+    unset($city); return $cities;
+}
+function city_census_summary(array $cities,int $radius): array {
+    $cities=attach_census_population($cities); $seen=[]; $total=0; $known=0; $within=0; $radiusTotal=0; $radiusKnown=0;
+    foreach($cities as $city) {
+        $key=normalized_city_key((string)$city['name']).'|'.strtoupper((string)($city['state']??''));
+        if(isset($seen[$key])) continue;
+        $seen[$key]=true;
+        if((float)$city['distance_km']<=$radius) {
+            $within++;
+            if($city['census_population']!==null) { $radiusTotal+=(int)$city['census_population']; $radiusKnown++; }
+        }
+        if($city['census_population']!==null) { $total+=(int)$city['census_population']; $known++; }
+    }
+    return ['cities'=>$cities,'count'=>count($seen),'within_radius'=>$within,'known'=>$known,'missing'=>count($seen)-$known,
+        'population_total'=>$known>0?$total:null,'radius_population_total'=>$radiusKnown>0?$radiusTotal:null,'radius_known'=>$radiusKnown];
 }
 function discover_cities(int $tenant, int $hotelId): int {
     $q=db()->prepare('SELECT * FROM hotels WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$hotelId]); $hotel=$q->fetch();

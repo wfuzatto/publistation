@@ -157,6 +157,7 @@ request('/?page=funnel', {'_csrf': csrf(funnel), 'action': 'save_booking', 'refe
 campaigns = request('/?page=campaigns')
 assert 'R$ 123,45 em reservas atribuídas' in campaigns, 'Campaign booking revenue was not attributed'
 settings = request('/?page=settings')
+assert 'Municípios cadastrados' in settings and 'Habitantes no conjunto cadastrado' in settings and 'Censo 2022 do IBGE' in settings, 'Census summary missing'
 city_saved = request('/?page=settings', {'_csrf': csrf(settings), 'action': 'add_city', 'city': 'Campinas', 'state': 'SP', 'distance_km': '95', 'population': '1139000', 'latitude': '', 'longitude': ''})
 assert 'Cidade adicionada à área de prospecção' in city_saved, 'Origin city was not added to opportunity search'
 opportunities = request('/?page=opportunities')
@@ -166,15 +167,16 @@ opportunities = request('/?page=opportunities')
 generated = request('/?page=opportunities', {'_csrf': csrf(opportunities), 'action': 'generate_opportunities'})
 assert 'oportunidades recalculadas' in generated, 'Opportunity engine did not recalculate city priorities'
 opportunities = request('/?page=opportunities')
+assert 'Hospedagem em' in opportunities and 'Origem do público' in opportunities and 'Local ou abrangência' in opportunities, 'Opportunity geography missing'
 assert 'QA origin ranking date' in opportunities and '1 reservas atribuídas com origem nesta cidade nos últimos 24 meses' in opportunities, 'Opportunity rationale did not use attributed booking history by origin city'
 assert 'Possível emenda na sexta-feira' in opportunities and '5 de 5 pontos de janela' in opportunities, 'Opportunity engine did not identify a potential long weekend bridge'
-target = re.search(r'<tr><td><strong>QA origin ranking date</strong>.*?<td>Campinas</td>.*?opportunity_id=(\d+)', opportunities, re.S)
+target = re.search(r'<tr>\s*<td><strong>QA origin ranking date</strong>.*?<td>Campinas / SP</td>.*?opportunity_id=(\d+)', opportunities, re.S)
 assert target, 'Radar did not offer a campaign for the selected city'
 for name, city in [('QA Target Match', 'Campinas / SP'), ('QA Target Other State', 'Campinas / RJ'), ('QA Target Unknown State', 'Campinas')]:
     leads = request('/?page=leads')
     request('/?page=leads', {'_csrf': csrf(leads), 'action': 'save_lead', 'name': name, 'email': name.replace(' ', '-') + '@http-smoke.test', 'origin_city': city, 'consent': '1'})
 campaign_form = request('/?page=campaigns&opportunity_id=' + target.group(1))
-assert 'Público da oportunidade' in campaign_form and 'Campinas' in campaign_form and re.search(r"name='scheduled_at' value=\"\d{4}-\d{2}-\d{2}T09:00\"", campaign_form), 'Opportunity did not prefill audience and timing'
+assert 'Público de origem' in campaign_form and 'Hospedagem em' in campaign_form and 'Campinas' in campaign_form and re.search(r"name='scheduled_at' value=\"\d{4}-\d{2}-\d{2}T09:00\"", campaign_form), 'Opportunity did not prefill audience and timing'
 saved = request('/?page=campaigns', {'_csrf': csrf(campaign_form), 'action': 'save_campaign', 'name': 'QA Targeted Campaign', 'channel': 'email', 'body': 'QA offer', 'opportunity_id': target.group(1)})
 campaign = re.search(r'QA Targeted Campaign.*?name="campaign_id" value="(\d+)"', saved, re.S)
 assert campaign, 'Targeted campaign was not saved'

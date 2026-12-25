@@ -46,7 +46,7 @@ function db(): PDO {
 function migrate(PDO $pdo): void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INT PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $version=(int)$pdo->query('SELECT COALESCE(MAX(version),0) FROM schema_migrations')->fetchColumn();
-    if ($version>=14) return;
+    if ($version>=15) return;
     $sql = [
       "CREATE TABLE IF NOT EXISTS tenants (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(160) NOT NULL, slug VARCHAR(180) NOT NULL UNIQUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
       "CREATE TABLE IF NOT EXISTS users (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL, password_hash VARCHAR(255) NOT NULL, role VARCHAR(24) NOT NULL DEFAULT 'owner', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_user_email (tenant_id,email), FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -196,6 +196,32 @@ function migrate(PDO $pdo): void {
         require_once __DIR__.'/ai_migrations.php';
         migrate_ai_campaigns($pdo);
         $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (14)');
+    }
+    if($version<15) {
+        foreach([['occasion_scope',"VARCHAR(20) NOT NULL DEFAULT 'unknown'"],['occasion_city','VARCHAR(120) NULL'],
+            ['occasion_state','CHAR(2) NULL'],['occasion_category','VARCHAR(32) NULL']] as [$column,$definition]) {
+            $q=$pdo->prepare("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='opportunities' AND column_name=?");
+            $q->execute([$column]);
+            if(!(int)$q->fetchColumn()) {
+                try { $pdo->exec("ALTER TABLE opportunities ADD COLUMN $column $definition"); }
+                catch(PDOException $e) { if((int)($e->errorInfo[1]??0)!==1060) throw $e; }
+            }
+        }
+        // Only backfill scope when an original record identifies it unambiguously.
+        $pdo->exec("UPDATE opportunities o JOIN radar_signals r ON r.id=o.radar_signal_id AND r.tenant_id=o.tenant_id
+            SET o.occasion_scope=r.scope,o.occasion_city=r.city_name,o.occasion_state=r.state,o.occasion_category=CONCAT('signal_',r.kind)
+            WHERE o.occasion_scope='unknown'");
+        $pdo->exec("UPDATE opportunities o JOIN events e ON e.id=o.event_id AND e.tenant_id=o.tenant_id
+            JOIN hotels h ON h.id=o.hotel_id AND h.tenant_id=o.tenant_id
+            SET o.occasion_scope=CASE WHEN e.category='municipal' THEN 'origin' WHEN e.category='national' THEN 'national'
+                WHEN e.category='hotel' AND e.city_name=h.city AND e.state=h.state THEN 'destination' ELSE 'unknown' END,
+                o.occasion_city=IF(e.category IN ('municipal','hotel'),e.city_name,NULL),
+                o.occasion_state=IF(e.category IN ('municipal','hotel'),e.state,NULL),o.occasion_category=e.category
+            WHERE o.occasion_scope='unknown' AND e.category IN ('municipal','national','hotel')");
+        $pdo->exec("UPDATE opportunities SET occasion_scope='seasonal',occasion_category='hotel'
+            WHERE occasion_scope='unknown' AND event_id IS NULL AND radar_signal_id IS NULL
+            AND event_name IN ('Carnaval','Sexta-feira Santa','Páscoa','Corpus Christi','Dia das Mães','Dia dos Namorados','Férias de julho','Dia das Crianças','Réveillon')");
+        $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (15)');
     }
 }
 function h(?string $v): string { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }

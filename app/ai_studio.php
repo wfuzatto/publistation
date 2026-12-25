@@ -99,11 +99,11 @@ $q->execute([$tid,$planId]); $audience=$q->fetchAll();
 <section class="panel"><h2>Tarefas de IA</h2><?php foreach($q->fetchAll() as $job): ?><p><?=h($job['kind'])?> · <?=h($job['status'])?> <?=h($job['last_error'])?></p><?php endforeach; ?></section>
 <?php else: ?>
 <?php if($canEdit): ?>
-<?php $oppId=(int)($_GET['opportunity_id']??0); $opp=null; if($oppId) { $q=$pdo->prepare('SELECT * FROM opportunities WHERE tenant_id=? AND id=?'); $q->execute([$tid,$oppId]); $opp=$q->fetch(); } ?>
+<?php $oppId=(int)($_GET['opportunity_id']??0); $opp=null; if($oppId) { $q=$pdo->prepare('SELECT o.*,h.city hotel_city,h.state hotel_state FROM opportunities o JOIN hotels h ON h.id=o.hotel_id AND h.tenant_id=o.tenant_id WHERE o.tenant_id=? AND o.id=?'); $q->execute([$tid,$oppId]); $opp=$q->fetch(); } ?>
 <section class="panel"><h2>Nova campanha</h2><p>Descreva a necessidade e indique as cidades de origem que deseja atingir.</p>
 <?php ai_form('ai_create'); ?>
 <input type="hidden" name="opportunity_id" value="<?= $opp?(int)$opp['id']:0 ?>">
-<label>Necessidade ou briefing<textarea name="brief" rows="4" maxlength="3000" required><?=h($opp?'Campanha para '.$opp['event_name'].' em '.$opp['event_date']:'')?></textarea></label>
+<label>Necessidade ou briefing<textarea name="brief" rows="4" maxlength="3000" required><?=h($opp?'Divulgar a hospedagem em '.$opp['hotel_city'].' / '.$opp['hotel_state'].' para o público de '.$opp['city_name'].' / '.$opp['state'].' durante '.$opp['event_name'].' em '.$opp['event_date']:'')?></textarea></label>
 <label>Cidades de origem, uma por linha<textarea name="cities" rows="3" placeholder="Campinas / SP" required><?=h($opp?$opp['city_name'].' / '.$opp['state']:'')?></textarea></label>
 <button class="button primary">Solicitar campanha ao agente</button></form></section>
 <?php endif; ?>
