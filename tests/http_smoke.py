@@ -157,7 +157,7 @@ request('/?page=funnel', {'_csrf': csrf(funnel), 'action': 'save_booking', 'refe
 campaigns = request('/?page=campaigns')
 assert 'R$ 123,45 em reservas atribuídas' in campaigns, 'Campaign booking revenue was not attributed'
 settings = request('/?page=settings')
-assert 'Municípios cadastrados' in settings and 'Habitantes no conjunto cadastrado' in settings and 'Censo 2022 do IBGE' in settings, 'Census summary missing'
+assert 'No raio do hotel' in settings and 'Municípios cadastrados' not in settings and 'Total de habitantes com dado' in settings and 'Censo 2022 do IBGE' in settings, 'Census summary missing'
 city_saved = request('/?page=settings', {'_csrf': csrf(settings), 'action': 'add_city', 'city': 'Campinas', 'state': 'SP', 'distance_km': '95', 'population': '1139000', 'latitude': '', 'longitude': ''})
 assert 'Cidade adicionada à área de prospecção' in city_saved, 'Origin city was not added to opportunity search'
 opportunities = request('/?page=opportunities')

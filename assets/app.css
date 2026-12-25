@@ -12,7 +12,6 @@
 .ai-hero{display:block;max-width:100%;width:340px;height:auto;border-radius:16px;margin-bottom:20px}
 .ai-data{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f3;padding:15px;border-radius:10px;font-size:12px}
 .panel details{margin:12px 0}.panel summary{cursor:pointer;font-weight:600}.panel .form-grid{margin:12px 0}
-.city-census-summary{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
-.city-census-summary>div{flex:1;min-width:115px;background:#edf5ef;border:1px solid #dbe9df;border-radius:12px;padding:12px}
-.city-census-summary strong,.city-census-summary span{display:block}
-.city-census-summary strong{font-size:20px;color:#215c3b}.city-census-summary span{font-size:11px;color:#52685a;margin-top:4px}
+.city-census-summary{display:flex;margin:20px 0 16px}
+.city-census-summary>div{display:flex;align-items:baseline;gap:10px;background:#edf5ef;border:1px solid #dbe9df;border-radius:12px;padding:12px 16px}
+.city-census-summary strong{font-size:20px;color:#215c3b}.city-census-summary span{font-size:13px;color:#52685a}
