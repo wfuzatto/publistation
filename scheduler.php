@@ -29,8 +29,8 @@ if(($_POST['probe']??'')==='1') {
     } catch(Throwable) { http_response_code(503); echo '{"ok":false}'; }
     exit;
 }
-require __DIR__.'/app/opportunity.php';
-require __DIR__.'/app/campaigns.php';
+require_once __DIR__.'/app/opportunity.php';
+require_once __DIR__.'/app/campaigns.php';
 ignore_user_abort(true); set_time_limit(0);
 try {
     $pdo=db();

@@ -2,8 +2,8 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli') { http_response_code(404); exit; }
 require __DIR__.'/app/bootstrap.php';
-require __DIR__.'/app/opportunity.php';
-require __DIR__.'/app/campaigns.php';
+require_once __DIR__.'/app/opportunity.php';
+require_once __DIR__.'/app/campaigns.php';
 require __DIR__.'/app/worker.php';
 $limit=25;$municipalLimit=1;$automationLimit=1;
 foreach($argv as $arg) {

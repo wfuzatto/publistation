@@ -50,9 +50,19 @@ match = re.search(r'<small>(qa-http-smoke-tenant-[a-f0-9]{6})</small>', body)
 assert match, 'Tenant workspace slug missing after setup'
 tenant_slug = html.unescape(match.group(1))
 assert 'Visão geral' in body, 'Dashboard did not open after setup'
-for page in ['dashboard', 'opportunities', 'leads', 'campaigns', 'landing', 'funnel', 'settings', 'activity', 'team']:
+for page in ['dashboard', 'opportunities', 'leads', 'campaigns', 'ai', 'landing', 'funnel', 'settings', 'activity', 'team']:
     result = request('/?page=' + page)
     assert 'PubliStation' in result, f'Page failed to render: {page}'
+studio = request('/?page=ai')
+assert 'Configuração do agente' in studio and 'Nova campanha' in studio
+created = request('/?page=ai', {'_csrf': csrf(studio), 'action': 'ai_create', 'brief': 'Campanha de inverno', 'cities': 'Campinas / SP'})
+assert 'Na fila' in created and 'Campanha de inverno' in created, 'AI campaign request failed'
+configured = request('/?page=ai', {'_csrf': csrf(created), 'action': 'ai_settings', 'provider': 'ollama',
+    'art_mode': 'template', 'ai_agent_openai_model': 'gpt-4o-mini', 'ai_ollama_model': 'llama3.2:3b',
+    'ai_image_model': 'gpt-image-1', 'ai_monthly_cents': '2000', 'ai_monthly_calls': '50',
+    'ai_text_estimate_cents': '0', 'ai_image_estimate_cents': '200', 'ai_min_score': '65',
+    'color': '#164e63', 'voice': 'Acolhedor'})
+assert 'llama3.2:3b' in configured and 'Solicitação registrada' in configured, 'AI provider configuration failed'
 settings = request('/?page=settings')
 request('/?page=settings', {'_csrf': csrf(settings), 'action': 'save_settings', 'brave_api_key': 'qa-mock-brave-token', 'ai_model': 'gpt-4o-mini'})
 opportunities = request('/?page=opportunities')

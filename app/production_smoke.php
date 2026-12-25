@@ -5,6 +5,7 @@ declare(strict_types=1);
 function production_smoke(): array {
     require_once __DIR__.'/campaigns.php';
     require_once __DIR__.'/landing_ai.php';
+    require_once __DIR__.'/ai_campaigns.php';
     $pdo=db(); $checks=[]; $step='transaction';
     $previous=getenv('CAMPAIGN_DELIVERY_ENABLED');
     putenv('CAMPAIGN_DELIVERY_ENABLED=0');
@@ -25,6 +26,17 @@ function production_smoke(): array {
         $step='opportunity_engine';
         $localCalendar=static fn(int $year,string $state): array => annual_events($year);
         if(discover_cities($a,$hotel)<1 || generate_opportunities($a,$hotel,3,$localCalendar)<1) throw new RuntimeException();
+        $checks[]=$step;
+        $step='ai_campaign_studio';
+        $pdo->prepare("UPDATE leads SET origin_city='São Paulo / SP',stage='qualified' WHERE tenant_id=? AND id=?")->execute([$a,$lead]);
+        $cities=ai_cities('São Paulo / SP');
+        $q=$pdo->prepare("INSERT INTO ai_plans(tenant_id,request_key,brief,cities_json,status) VALUES(?,?,?,?,'review')");
+        $q->execute([$a,hash('sha256',$suffix),'Smoke test',ai_json($cities)]); $planId=(int)$pdo->lastInsertId();
+        $candidates=iterator_to_array(ai_lead_candidates($a,$cities)); $other=iterator_to_array(ai_lead_candidates($b,$cities));
+        if(count($candidates)!==1 || $candidates[0]['id']!==$lead || count($other)!==0) throw new RuntimeException();
+        $art=ai_brand_art($a,['art_title'=>'Smoke','art_subtitle'=>'Teste']);
+        $asset=ai_asset_store($a,$planId,'Smoke','image/svg+xml',$art);
+        if($asset<1 || ai_metrics($a,$planId)['attributed_bookings']!==0) throw new RuntimeException();
         $checks[]=$step;
         $step='radar_events_news';
         $signals=[];

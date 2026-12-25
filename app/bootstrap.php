@@ -46,7 +46,7 @@ function db(): PDO {
 function migrate(PDO $pdo): void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INT PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $version=(int)$pdo->query('SELECT COALESCE(MAX(version),0) FROM schema_migrations')->fetchColumn();
-    if ($version>=13) return;
+    if ($version>=14) return;
     $sql = [
       "CREATE TABLE IF NOT EXISTS tenants (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(160) NOT NULL, slug VARCHAR(180) NOT NULL UNIQUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
       "CREATE TABLE IF NOT EXISTS users (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL, password_hash VARCHAR(255) NOT NULL, role VARCHAR(24) NOT NULL DEFAULT 'owner', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_user_email (tenant_id,email), FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -192,6 +192,11 @@ function migrate(PDO $pdo): void {
         }
         $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (13)');
     }
+    if($version<14) {
+        require_once __DIR__.'/ai_migrations.php';
+        migrate_ai_campaigns($pdo);
+        $pdo->exec('INSERT IGNORE INTO schema_migrations(version) VALUES (14)');
+    }
 }
 function h(?string $v): string { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function current_user(): ?array { return $_SESSION['user'] ?? null; }
@@ -201,6 +206,9 @@ function role_allows_action(string $role,string $action): bool {
     if($action==='change_password') return true;
     if($role==='owner') return true;
     if($action==='save_gateway_monitor') return $role==='manager';
+    if($action==='ai_settings' || $action==='ai_brand_upload') return $role==='manager';
+    if(in_array($action,['ai_create','ai_save','ai_refresh','ai_include','ai_art','ai_art_upload','ai_retry','ai_refine','ai_approve','ai_activate','ai_pause','ai_costs','ai_analysis','ai_task_done'],true))
+        return in_array($role,['manager','marketer'],true);
     $radarActions=['save_radar_discovery','request_radar_discovery','review_radar_signal','add_radar_signal'];
     if(in_array($action,$radarActions,true)) return in_array($role,['manager','marketer'],true);
     $permissions=['manager'=>['save_hotel','add_city','discover_cities','generate_opportunities','discover_holidays','queue_holiday_search','verify_event','add_event','import_events','save_automation','save_lead','update_lead','update_lead_origin','unsubscribe_lead','save_booking','save_landing','save_campaign','send_campaign','save_settings','ai_copy'],
@@ -212,7 +220,7 @@ function csrf_token(): string { return $_SESSION['csrf'] ??= bin2hex(random_byte
 function verify_csrf(): void { if (!hash_equals(csrf_token(), (string)($_POST['_csrf'] ?? ''))) { http_response_code(419); exit('Sessão expirada. Recarregue a página e tente novamente.'); } }
 function flash(string $message, string $type='ok'): void { $_SESSION['flash'] = [$message,$type]; }
 function redirect(string $url): never { header('Location: ' . $url); exit; }
-function setting_get(int $tenant, string $key, string $fallback=''): string { $q=db()->prepare('SELECT setting_value FROM settings WHERE tenant_id=? AND setting_key=?'); $q->execute([$tenant,$key]); return (string)($q->fetchColumn() ?: $fallback); }
+function setting_get(int $tenant, string $key, string $fallback=''): string { $q=db()->prepare('SELECT setting_value FROM settings WHERE tenant_id=? AND setting_key=?'); $q->execute([$tenant,$key]); $value=$q->fetchColumn(); return $value===false||$value===''?$fallback:(string)$value; }
 function setting_put(int $tenant, string $key, string $value): void { $q=db()->prepare('INSERT INTO settings(tenant_id,setting_key,setting_value) VALUES(?,?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)'); $q->execute([$tenant,$key,$value]); }
 function app_key_ready(): bool { $key=envv('APP_KEY'); return strlen($key)>=32 && !str_contains(strtolower($key),'replace') && !str_contains(strtolower($key),'change-this'); }
 function secret_encrypt(string $value): string { if(!app_key_ready()) throw new RuntimeException('Defina APP_KEY com pelo menos 32 caracteres aleatórios antes de salvar credenciais.'); $key=hash('sha256',envv('APP_KEY'),true); $iv=random_bytes(12); $tag=''; $data=openssl_encrypt($value,'aes-256-gcm',$key,OPENSSL_RAW_DATA,$iv,$tag); if($data===false) throw new RuntimeException('Não foi possível cifrar a credencial.'); return base64_encode($iv.$tag.$data); }

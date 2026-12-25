@@ -65,7 +65,9 @@ jobs:
           zapapi_pid=$!
           php tests/mock_smtp.php >/tmp/publistation-smtp-mock.log 2>&1 &
           smtp_pid=$!
-          trap 'kill "$server_pid" "$brave_pid" "$zapapi_pid" "$smtp_pid"' EXIT
+          php -S 127.0.0.1:8088 tests/mock_ollama.php >/tmp/publistation-ollama-mock.log 2>&1 &
+          ollama_pid=$!
+          trap 'kill "$server_pid" "$brave_pid" "$zapapi_pid" "$smtp_pid" "$ollama_pid"' EXIT
           for attempt in $(seq 1 15); do
             if curl --silent --fail http://127.0.0.1:8080/?health=1 >/dev/null; then break; fi
             sleep 1
@@ -73,6 +75,7 @@ jobs:
           python3 tests/http_smoke.py
           php tests/radar_search_http_smoke.php
           CAMPAIGN_DELIVERY_ENABLED=1 ZAPAPI_BASE_URL=http://127.0.0.1:8087 php tests/provider_smoke.php
+          OLLAMA_BASE_URL=http://127.0.0.1:8088 OLLAMA_ALLOW_LOOPBACK=1 php tests/ai_campaign_smoke.php
           worker_result=$(php worker.php --limit=1 --municipal-limit=1)
           echo "$worker_result"
           echo "$worker_result" | python3 -c 'import json,sys; result=json.load(sys.stdin)["municipal_search"]; assert result["completed"] == 1 and result["candidates"] == 1, result'

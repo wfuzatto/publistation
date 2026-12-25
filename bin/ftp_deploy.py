@@ -27,6 +27,11 @@ RUNTIME_FILES = [
     Path("data/municipalities.csv"),
     Path("data/LICENSE-municipalities.txt"),
     Path("app/bootstrap.php"),
+    Path("app/ai_migrations.php"),
+    Path("app/ai_providers.php"),
+    Path("app/ai_campaigns.php"),
+    Path("app/ai_actions.php"),
+    Path("app/ai_studio.php"),
     Path("app/campaigns.php"),
     Path("app/landing_ai.php"),
     Path("app/production_smoke.php"),
@@ -42,6 +47,7 @@ RUNTIME_FILES = [
     Path("cron.php"),
     Path("scheduler.php"),
     Path("index.php"),
+    Path("asset.php"),
 ]
 
 

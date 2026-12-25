@@ -15,11 +15,19 @@ function campaign_audience_for_opportunity(int $tenant,int $opportunityId): arra
 function campaign_audience_decode(?string $raw): ?array {
     if($raw===null || $raw==='') return null;
     $spec=json_decode($raw,true);
+    if(is_array($spec) && isset($spec['ai_plan_id'],$spec['cities']) && is_int($spec['ai_plan_id']) && $spec['ai_plan_id']>0 && is_array($spec['cities']) && $spec['cities']) {
+        foreach($spec['cities'] as $city) if(!is_array($city)||!is_string($city['city']??null)||trim($city['city'])===''||!is_string($city['state']??null)||brazil_state_code($city['state'])!==$city['state']) throw new RuntimeException('Público da campanha inválido.');
+        return $spec;
+    }
     if(!is_array($spec)||!is_string($spec['city']??null)||trim($spec['city'])===''||!is_string($spec['state']??null)||brazil_state_code($spec['state'])!==$spec['state']) throw new RuntimeException('Público da campanha inválido.');
     return $spec;
 }
 
 function campaign_origin_matches(?string $origin,array $audience): bool {
+    if(isset($audience['cities'])) {
+        foreach($audience['cities'] as $city) if(campaign_origin_matches($origin,$city)) return true;
+        return false;
+    }
     if($origin===null) return false;
     [$city,$state]=split_city_origin($origin);
     return $state!==null && $state===($audience['state']??null) && normalized_city_key($city)===normalized_city_key((string)($audience['city']??''));
@@ -63,6 +71,7 @@ function parse_template_components(string $raw): array {
 }
 function queue_campaign(int $tenant,int $campaignId): array {
     $pdo=db(); $q=$pdo->prepare('SELECT * FROM campaigns WHERE tenant_id=? AND id=?'); $q->execute([$tenant,$campaignId]); $campaign=$q->fetch(); if(!$campaign) throw new RuntimeException('Campanha não encontrada.');
+    if(!empty(campaign_audience_decode($campaign['audience_spec']??null)['ai_plan_id'])) throw new RuntimeException('Execute esta campanha pelo Estúdio de IA.');
     $enabled=campaign_delivery_enabled();
     if($enabled && $campaign['channel']==='email' && tenant_mail_config($tenant)['from']==='') throw new RuntimeException('Configure um remetente de e-mail neste espaço ou defina MAIL_FROM.');
     if($enabled && $campaign['channel']==='whatsapp') { if(secret_decrypt(setting_get($tenant,'zapapi_token'))==='') throw new RuntimeException('Configure um token ZapAPI para este espaço.'); if(trim((string)$campaign['template_name'])==='') throw new RuntimeException('Campanhas de WhatsApp precisam de um modelo aprovado pela Meta.'); }
@@ -90,7 +99,19 @@ function smtp_reply($stream): string {
 function smtp_command($stream,string $command,array $codes): string {
     if($command!=='') fwrite($stream,$command."\r\n"); $reply=smtp_reply($stream); $code=(int)substr($reply,0,3); if(!in_array($code,$codes,true)) throw new RuntimeException('Servidor SMTP retornou '.$code.'.'); return $reply;
 }
-function smtp_send(string $to,string $subject,string $body,string $unsubscribe,array $config): void {
+function campaign_email_html(string $body,string $link,string $unsubscribe,?string $image=null): string {
+    $escape=static fn(string $s): string=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+    $banner=$image?'<p><img src="'.$escape($image).'" alt="Arte da campanha" width="600" style="max-width:100%;height:auto"></p>':'';
+    $cta=$link!==''?'<p><a href="'.$escape($link).'">Consultar a oferta</a></p>':'';
+    return '<!doctype html><html lang="pt-BR"><body style="font-family:Arial,sans-serif;color:#173344"><main style="max-width:600px;margin:auto">'
+        .$banner.'<p>'.nl2br($escape($body)).'</p>'.$cta.'<p style="font-size:12px"><a href="'.$escape($unsubscribe).'">Cancelar inscrição</a></p></main></body></html>';
+}
+function campaign_multipart(string $plain,string $html): array {
+    $boundary='publistation_'.bin2hex(random_bytes(16));
+    $part=static fn(string $type,string $content): string=>"--".$boundary."\r\nContent-Type: ".$type."; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($content),76,"\r\n");
+    return ['multipart/alternative; boundary="'.$boundary.'"',$part('text/plain',$plain).$part('text/html',$html)."--".$boundary."--\r\n"];
+}
+function smtp_send(string $to,string $subject,string $body,string $unsubscribe,array $config,?string $html=null): void {
     $host=$config['host']; $port=(int)$config['port']; $encryption=strtolower($config['encryption']); $from=$config['from']; $fromName=$config['from_name'];
     if(!valid_email_address($from)||!valid_email_address($to)||$host===''||preg_match('/[^A-Za-z0-9.:-]/',$host)||$port<1||$port>65535||!in_array($encryption,['tls','ssl','none'],true)) throw new RuntimeException('Configuração SMTP ou endereço de e-mail inválido.');
     $context=stream_context_create(['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false]]); $target=($encryption==='ssl'?'ssl://':'').$host.':'.$port; $stream=@stream_socket_client($target,$errno,$errstr,15,STREAM_CLIENT_CONNECT,$context); if(!$stream) throw new RuntimeException('Não foi possível conectar ao SMTP.'); stream_set_timeout($stream,15);
@@ -100,8 +121,12 @@ function smtp_send(string $to,string $subject,string $body,string $unsubscribe,a
         $username=$config['username']; if($username!=='') { smtp_command($stream,'AUTH LOGIN',[334]); smtp_command($stream,base64_encode($username),[334]); smtp_command($stream,base64_encode($config['password']),[235]); }
         smtp_command($stream,'MAIL FROM:<'.$from.'>',[250]); smtp_command($stream,'RCPT TO:<'.$to.'>',[250,251]); smtp_command($stream,'DATA',[354]);
         $encodedSubject='=?UTF-8?B?'.base64_encode(str_replace(["\r","\n"],'',$subject)).'?='; $encodedName='=?UTF-8?B?'.base64_encode(str_replace(["\r","\n"],'',$fromName)).'?=';
-        $headers=['From: '.$encodedName.' <'.$from.'>','To: <'.$to.'>','Subject: '.$encodedSubject,'Date: '.date(DATE_RFC2822),'Message-ID: <'.bin2hex(random_bytes(12)).'@publistation.local>','MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','List-Unsubscribe: <'.$unsubscribe.'>','List-Unsubscribe-Post: List-Unsubscribe=One-Click'];
-        $message=implode("\r\n",$headers)."\r\n\r\n".chunk_split(base64_encode($body."\n\nCancelar inscrição: ".$unsubscribe),76,"\r\n")."\r\n."; smtp_command($stream,$message,[250]); smtp_command($stream,'QUIT',[221]);
+        $plain=$body."\n\nCancelar inscrição: ".$unsubscribe;
+        if($html!==null) [$type,$encoded]=campaign_multipart($plain,$html);
+        else { $type='text/plain; charset=UTF-8'; $encoded=chunk_split(base64_encode($plain),76,"\r\n"); }
+        $headers=['From: '.$encodedName.' <'.$from.'>','To: <'.$to.'>','Subject: '.$encodedSubject,'Date: '.date(DATE_RFC2822),'Message-ID: <'.bin2hex(random_bytes(12)).'@publistation.local>','MIME-Version: 1.0','Content-Type: '.$type,'List-Unsubscribe: <'.$unsubscribe.'>','List-Unsubscribe-Post: List-Unsubscribe=One-Click'];
+        if($html===null) $headers[]='Content-Transfer-Encoding: base64';
+        $message=implode("\r\n",$headers)."\r\n\r\n".$encoded."\r\n."; smtp_command($stream,$message,[250]); smtp_command($stream,'QUIT',[221]);
     } finally { fclose($stream); }
 }
 function send_campaign_delivery(array $campaign,array $lead): array {
@@ -112,10 +137,22 @@ function send_campaign_delivery(array $campaign,array $lead): array {
         $subject=str_replace(["\r","\n"],'',(string)($campaign['subject']?:$campaign['name']));
         $config=tenant_mail_config((int)$campaign['tenant_id']);
         $body=(string)$campaign['body'].($trackingLink!==''?"\n\nAcesse a oferta: ".$trackingLink:'');
-        if($config['host']!=='') smtp_send((string)$lead['email'],$subject,$body,$unsubscribe,$config);
+        $html=null; $spec=campaign_audience_decode($campaign['audience_spec']??null);
+        if(!empty($spec['ai_plan_id'])) {
+            $q=$pdo->prepare("SELECT a.id FROM ai_assets a JOIN ai_plans p ON p.tenant_id=a.tenant_id AND p.asset_id=a.id WHERE p.tenant_id=? AND p.id=? AND a.approved=1 AND a.mime IN ('image/png','image/jpeg','image/webp')");
+            $q->execute([$campaign['tenant_id'],$spec['ai_plan_id']]); $asset=$q->fetchColumn();
+            $image=$asset?rtrim(envv('APP_URL'),'/').'/asset.php?id='.(int)$asset:null;
+            $html=campaign_email_html((string)$campaign['body'],$trackingLink,$unsubscribe,$image);
+        }
+        if($config['host']!=='') smtp_send((string)$lead['email'],$subject,$body,$unsubscribe,$config,$html);
         else {
             $from=$config['from']; if(!valid_email_address($from)) throw new RuntimeException('Remetente de e-mail inválido.'); $name=str_replace(["\r","\n"],'',$config['from_name']); $headers='From: =?UTF-8?B?'.base64_encode($name).'?= <'.$from.'>'."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nList-Unsubscribe: <".$unsubscribe.'>'."\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click";
-            if(!mail((string)$lead['email'],$subject,$body."\n\nCancelar inscrição: ".$unsubscribe,$headers)) throw new RuntimeException('A função mail() recusou o envio. Configure SMTP_HOST para usar SMTP autenticado.');
+            $message=$body."\n\nCancelar inscrição: ".$unsubscribe;
+            if($html!==null) {
+                [$type,$message]=campaign_multipart($message,$html);
+                $headers=str_replace('Content-Type: text/plain; charset=UTF-8','Content-Type: '.$type,$headers);
+            }
+            if(!mail((string)$lead['email'],$subject,$message,$headers)) throw new RuntimeException('A função mail() recusou o envio. Configure SMTP_HOST para usar SMTP autenticado.');
         }
         return ['sent',null];
     }
@@ -140,6 +177,12 @@ function run_campaign_worker(int $limit=25,array $blockedWhatsappTenants=[]): ar
         $set=$pdo->prepare("UPDATE campaigns SET status='processing' WHERE id=? AND tenant_id=? AND status='queued'"); $set->execute([$row['campaign_id'],$row['tenant_id']]);
         try {
             $audience=campaign_audience_decode($row['audience_spec']??null);
+            if(!empty($audience['ai_plan_id'])) {
+                require_once __DIR__.'/ai_campaigns.php';
+                if(!ai_delivery_eligible((int)$row['tenant_id'],(int)$audience['ai_plan_id'],(int)$row['lead_id'],$row['channel']) || ai_recent_contact((int)$row['tenant_id'],(int)$row['lead_id'],(int)$row['delivery_id'])) {
+                    $pdo->prepare("UPDATE deliveries SET status='skipped',error_text='Contato fora das regras do fluxo de IA.' WHERE tenant_id=? AND id=?")->execute([$row['tenant_id'],$row['delivery_id']]); $skipped++; continue;
+                }
+            }
             if($row['marketing_consent_at']===null || $row['unsubscribed_at']!==null || ($audience!==null&&!campaign_origin_matches($row['origin_city'],$audience))) {
                 $u=$pdo->prepare("UPDATE deliveries SET status='skipped',error_text=? WHERE id=? AND tenant_id=?");
                 $u->execute(['Contato sem autorização atual ou fora da cidade da campanha.',$row['delivery_id'],$row['tenant_id']]); $skipped++; continue;

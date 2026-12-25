@@ -15,6 +15,7 @@ Plataforma web nativamente multitenant para marketing e vendas de hotelaria. A a
 - Campanhas de e-mail e WhatsApp. Prévia segura por padrão, fila em lotes, SMTP/mail() e ZapAPI com modelo aprovado, variáveis de template e idempotência.
 - Criador de rascunhos de landing page com OpenAI por tenant. O assistente preenche nome, slug, título, descrição e chamada para ação para revisão antes da publicação. Sem chave, prepara um modelo local.
 - Registro de reservas e atribuição, painel e trilha de atividade do tenant.
+- Agente de IA com OpenAI e Ollama, estúdio de artes, e-mails, público geográfico, fluxos, testes A/B e análises.
 
 ## Instalação local com XAMPP
 
@@ -75,6 +76,7 @@ Os mocks `tests/mock_brave.php`, `tests/mock_zapapi.php` e `tests/mock_smtp.php`
 - [Planejamento estratégico](docs/PLANEJAMENTO-ESTRATEGICO.md)
 - [Motor de oportunidades](docs/MOTOR-DE-OPORTUNIDADES.md)
 - [Radar de eventos e notícias](docs/RADAR-EVENTOS-E-NOTICIAS.md)
+- [Agente de IA e Estúdio de Campanhas](docs/AGENTE-IA.md)
 - [Arquitetura, fontes e operação](docs/ARQUITETURA-E-OPERACAO.md)
 - [Plano de implantação Locaweb](docs/IMPLANTACAO-LOCAWEB.md)
 - [Roteiro de smoke test e QA](docs/QA-SMOKE-TEST.md)

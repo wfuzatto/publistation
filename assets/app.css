@@ -5,3 +5,10 @@
 
 
 .settings-divider{display:flex;align-items:center;gap:10px;margin-top:10px;color:#7a8a80;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.8px}.settings-divider:after{content:'';height:1px;background:#e9eeea;flex:1}
+
+.ai-preview{display:block;width:min(100%,360px);height:auto;border-radius:14px;margin:16px 0}
+.ai-variants{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0}.ai-variants>div{display:flex;flex-direction:column;gap:6px}
+.ai-variants img{width:130px;height:130px;object-fit:contain;background:#eef3ef;border-radius:8px}
+.ai-hero{display:block;max-width:100%;width:340px;height:auto;border-radius:16px;margin-bottom:20px}
+.ai-data{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f3;padding:15px;border-radius:10px;font-size:12px}
+.panel details{margin:12px 0}.panel summary{cursor:pointer;font-weight:600}.panel .form-grid{margin:12px 0}

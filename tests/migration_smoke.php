@@ -12,6 +12,8 @@ try {
     $admin->exec("CREATE DATABASE `$name` CHARACTER SET utf8mb4"); $created=true;
     $pdo=new PDO($dsn.';dbname='.$name,envv('DB_USERNAME','root'),envv('DB_PASSWORD'),$options);
     migrate($pdo);
+    $pdo->exec('DROP TABLE ai_tasks,ai_dispatches,ai_enrollments,ai_flow_steps,ai_insights,ai_jobs,ai_usage,ai_audience,ai_assets,ai_plans');
+    $pdo->exec('ALTER TABLE landing_pages DROP COLUMN hero_asset_id');
     $pdo->exec('DROP TABLE radar_discovery_jobs,radar_discovery_settings,radar_signals');
     $pdo->exec('ALTER TABLE opportunities DROP COLUMN radar_signal_id');
     $pdo->exec('DROP TABLE gateway_receipts,gateway_sync_state');
@@ -25,10 +27,10 @@ try {
     migrate($pdo);
     $version=(int)$pdo->query('SELECT MAX(version) FROM schema_migrations')->fetchColumn();
     $campaign=$pdo->query('SELECT name,body,audience_spec FROM campaigns')->fetch();
-    if($version<13 || !$campaign || $campaign['name']!=='Existing' || $campaign['body']!=='Original' || $campaign['audience_spec']!==null)
+    if($version<14 || !$campaign || $campaign['name']!=='Existing' || $campaign['body']!=='Original' || $campaign['audience_spec']!==null)
         throw new RuntimeException('Falha ao migrar campanhas existentes do schema 10.');
     migrate($pdo);
-    echo "PASS migração do schema 10 ao 13 preserva campanhas e é idempotente".PHP_EOL;
+    echo "PASS migração do schema 10 ao 14 preserva campanhas e é idempotente".PHP_EOL;
 } finally {
     if($created) $admin->exec("DROP DATABASE `$name`");
 }

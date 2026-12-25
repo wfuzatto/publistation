@@ -79,6 +79,18 @@ try {
         if(!empty(current_user()['must_change_password']) && $action!=='change_password') throw new RuntimeException('Troque a senha inicial antes de continuar.');
         $tenant=tenant_id();
         if(!role_allows_action((string)current_user()['role'],$action)) throw new RuntimeException('Seu perfil não tem permissão para esta ação.');
+        if(str_starts_with($action,'ai_') && $action!=='ai_copy') {
+            require_once __DIR__.'/app/ai_actions.php';
+            try {
+                $planId=ai_handle_action($action,$tenant,(int)current_user()['id'],$_POST);
+                activity('ai_plan',$planId,$action);
+                flash('Solicitação registrada.');
+            } catch(RuntimeException $e) {
+                if($e instanceof PDOException) throw $e;
+                flash($e->getMessage(),'error');
+            }
+            redirect('?page=ai'.(!empty($planId)?'&plan_id='.$planId:(!empty($_POST['plan_id'])?'&plan_id='.(int)$_POST['plan_id']:'')));
+        }
         if($action==='save_radar_discovery' || $action==='request_radar_discovery') {
             $q=$pdo->prepare('SELECT enabled,max_cities FROM radar_discovery_settings WHERE tenant_id=?'); $q->execute([$tenant]); $config=$q->fetch()?:['enabled'=>0,'max_cities'=>10];
             $now=$action==='request_radar_discovery';

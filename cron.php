@@ -36,8 +36,8 @@ if(isset($_GET['diagnostics'])) {
     } catch(Throwable $e) { $result=['database'=>'failed','error_type'=>get_class($e),'location'=>basename($e->getFile()).':'.$e->getLine()]; }
     echo json_encode(['ok'=>true,'diagnostics'=>$result,'extensions'=>$extensions,'worker_location'=>$workerLocation,'delivery_enabled'=>envv('CAMPAIGN_DELIVERY_ENABLED','0')==='1']); exit;
 }
-require __DIR__.'/app/opportunity.php';
-require __DIR__.'/app/campaigns.php';
+require_once __DIR__.'/app/opportunity.php';
+require_once __DIR__.'/app/campaigns.php';
 ignore_user_abort(true); set_time_limit(0);
 try { echo json_encode(['ok'=>true,'result'=>run_worker_batch()],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES); }
 catch(Throwable) { http_response_code(503); echo '{"ok":false}'; }
